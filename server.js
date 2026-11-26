@@ -64,6 +64,20 @@ const serveMountImages = express.static(IMAGE_MOUNT_DIR, {
 app.use("/file-gambar", serveMountImages);
 app.use("/api/file-gambar", serveMountImages);
 
+const {
+    smartImageMiddleware,
+    getPublicImageDir,
+} = require("./middleware/smartImageMiddleware");
+
+const servePublicImages = express.static(getPublicImageDir(), {
+    setHeaders: (res) => {
+        res.set("Access-Control-Allow-Origin", "*");
+        res.set("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+});
+app.use("/images", smartImageMiddleware, servePublicImages);
+app.use("/api/images", smartImageMiddleware, servePublicImages);
+
 app.use(express.json({ limit: "3mb" }));
 app.use(express.urlencoded({ extended: true, limit: "3mb" }));
 
@@ -87,6 +101,7 @@ app.use("/api", require("./routes/penawaranRoute"));
 app.use("/api", require("./routes/trackingPenawaranRoute"));
 app.use("/api", require("./routes/trackingMapRoute"));
 app.use("/api", require("./routes/trackingSpkRoute"));
+app.use("/api", require("./routes/mapRoute"));
 app.use("/api", require("./routes/permintaanHargaRoute"));
 app.use("/api", require("./routes/potensiRoute"));
 app.use("/api", require("./routes/inkasoRoute"));
