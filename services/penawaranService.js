@@ -2,6 +2,25 @@ const { createHash } = require("crypto");
 const db = require("../config/dbPenawaran");
 const { resolveSalesIdentity } = require("../utils/salesIdentityResolver");
 
+const DB_NAME_KALKULASI = process.env.DB_NAME_KALKULASI || "kalkulasi";
+const MH_HARGA_FALLBACK_SQL = `COALESCE(
+    NULLIF(m.mh_harga_kalkulasi, 0),
+    NULLIF((SELECT COALESCE(NULLIF(k2.kal_rpsesuaippn, 0), k2.kal_rpsesuai, 0) FROM ${DB_NAME_KALKULASI}.tkalkulasi2_hdr k2 WHERE k2.kal_nomor = m.mh_nomor_kalkulasi LIMIT 1), 0),
+    NULLIF((SELECT CASE WHEN COALESCE(kh.kal_ppn, 0) > 0 THEN ROUND(COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) * (1 + kh.kal_ppn / 100)) ELSE COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) END FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1), 0),
+    m.mh_harga,
+    0
+)`;
+const MH_NOMOR_KAL_FALLBACK_SQL = `COALESCE(
+    NULLIF(m.mh_nomor_kalkulasi, ''),
+    (SELECT kh.kal_nomor FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1),
+    ''
+)`;
+const MH_KET_KAL_FALLBACK_SQL = `COALESCE(
+    NULLIF(m.mh_ket_kalkulasi, ''),
+    (SELECT kh.kal_ket FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1),
+    ''
+)`;
+
 const CREATE_PENAWARAN_DEDUPE_TTL_MS = 30 * 1000;
 const createPenawaranInFlight = new Map();
 
@@ -940,25 +959,29 @@ const getPenawaranDetail = async ({ managerRole, authSalesKode, nomor }) => {
     const [detailRows] = await db.query(
         `
         SELECT
-            pend_id AS id,
-            pend_urutan AS urutan,
-            COALESCE(pend_minta, '') AS minta,
-            COALESCE(pend_nama_barang, '') AS nama_barang,
-            COALESCE(pend_bahan, '') AS bahan,
-            COALESCE(pend_ukuran, '') AS ukuran,
-            COALESCE(pend_panjang, 0) AS panjang,
-            COALESCE(pend_lebar, 0) AS lebar,
-            COALESCE(pend_satuan, '') AS satuan,
-            COALESCE(pend_qty, 0) AS qty,
-            COALESCE(pend_harga, 0) AS harga,
-            (COALESCE(pend_qty, 0) * COALESCE(pend_harga, 0)) AS total,
-            COALESCE(pend_status, '') AS status,
-            COALESCE(pend_batal, '') AS ket_batal,
-            COALESCE(pend_confirm, '') AS ket_confirm,
-            COALESCE(pend_gambar, '') AS gambar
-        FROM tpenawaran_dtl
-        WHERE pend_pen_nomor = ?
-        ORDER BY pend_urutan, pend_id
+            d.pend_id AS id,
+            d.pend_urutan AS urutan,
+            COALESCE(d.pend_minta, '') AS minta,
+            COALESCE(d.pend_nama_barang, '') AS nama_barang,
+            COALESCE(d.pend_bahan, '') AS bahan,
+            COALESCE(d.pend_ukuran, '') AS ukuran,
+            COALESCE(d.pend_panjang, 0) AS panjang,
+            COALESCE(d.pend_lebar, 0) AS lebar,
+            COALESCE(d.pend_satuan, '') AS satuan,
+            COALESCE(d.pend_qty, 0) AS qty,
+            COALESCE(d.pend_harga, 0) AS harga,
+            (COALESCE(d.pend_qty, 0) * COALESCE(d.pend_harga, 0)) AS total,
+            COALESCE(d.pend_status, '') AS status,
+            COALESCE(d.pend_batal, '') AS ket_batal,
+            COALESCE(d.pend_confirm, '') AS ket_confirm,
+            COALESCE(d.pend_gambar, '') AS gambar,
+            ${MH_HARGA_FALLBACK_SQL} AS harga_kalkulasi,
+            ${MH_NOMOR_KAL_FALLBACK_SQL} AS nomor_kalkulasi,
+            ${MH_KET_KAL_FALLBACK_SQL} AS ket_kalkulasi
+        FROM tpenawaran_dtl d
+        LEFT JOIN tmintaharga m ON m.mh_nomor = d.pend_minta
+        WHERE d.pend_pen_nomor = ?
+        ORDER BY d.pend_urutan, d.pend_id
         `,
         [nomor],
     );
@@ -1595,9 +1618,9 @@ const getMasterPermintaanHargaForPenawaran = async ({
             COALESCE(m.mh_panjang, 0) AS panjang,
             COALESCE(m.mh_lebar, 0) AS lebar,
             COALESCE(m.mh_jmlorder, 0) AS qty,
-            COALESCE(NULLIF(m.mh_harga_kalkulasi, 0), m.mh_harga, 0) AS harga_referensi,
-            COALESCE(m.mh_nomor_kalkulasi, '') AS nomor_kalkulasi,
-            COALESCE(m.mh_ket_kalkulasi, '') AS ket_kalkulasi,
+            ${MH_HARGA_FALLBACK_SQL} AS harga_referensi,
+            ${MH_NOMOR_KAL_FALLBACK_SQL} AS nomor_kalkulasi,
+            ${MH_KET_KAL_FALLBACK_SQL} AS ket_kalkulasi,
             IF(LOWER(COALESCE(m.mh_ket_kalkulasi, '')) REGEXP 'inc[[:space:]]*ppn|incppn', 1, 0) AS is_include_ppn,
             IF(UPPER(TRIM(COALESCE(m.mh_status, ''))) IN ('SELESAI', 'DONE'), 1, 0) AS is_non_belum
         FROM tmintaharga m
@@ -1638,10 +1661,10 @@ const getMasterPermintaanHargaForPenawaran = async ({
                 COALESCE(m.mh_panjang, 0) AS panjang,
                 COALESCE(m.mh_lebar, 0) AS lebar,
                 COALESCE(m.mh_jmlorder, 0) AS qty,
-                COALESCE(NULLIF(m.mh_harga_kalkulasi, 0), m.mh_harga, 0) AS harga_referensi,
+                ${MH_HARGA_FALLBACK_SQL} AS harga_referensi,
                 COALESCE(m.mh_ket, '') AS keterangan,
-                COALESCE(m.mh_nomor_kalkulasi, '') AS nomor_kalkulasi,
-                COALESCE(m.mh_ket_kalkulasi, '') AS ket_kalkulasi,
+                ${MH_NOMOR_KAL_FALLBACK_SQL} AS nomor_kalkulasi,
+                ${MH_KET_KAL_FALLBACK_SQL} AS ket_kalkulasi,
                 IF(LOWER(COALESCE(m.mh_ket_kalkulasi, '')) REGEXP 'inc[[:space:]]*ppn|incppn', 1, 0) AS is_include_ppn,
                 IF(UPPER(TRIM(COALESCE(m.mh_status, ''))) IN ('SELESAI', 'DONE'), 1, 0) AS is_non_belum
             FROM tmintaharga m

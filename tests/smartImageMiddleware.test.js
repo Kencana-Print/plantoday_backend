@@ -107,7 +107,11 @@ describe("Smart Image Middleware", () => {
             expect(next).not.toHaveBeenCalled();
         } finally {
             if (fs.existsSync(fullFilePath)) fs.unlinkSync(fullFilePath);
-            if (fs.existsSync(actualDir)) fs.rmdirSync(actualDir);
+            try {
+                if (fs.existsSync(actualDir) && fs.readdirSync(actualDir).length === 0) {
+                    fs.rmdirSync(actualDir);
+                }
+            } catch (_) {}
         }
     });
 });

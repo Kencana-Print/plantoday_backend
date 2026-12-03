@@ -78,11 +78,15 @@ const deleteMap = async (req, res) => {
 const toggleClose = async (req, res) => {
     try {
         const { nomor } = req.params;
-        const { isClose } = req.body;
+        const { isClose, alasan } = req.body;
         if (!isClose || !["Y", "N"].includes(isClose)) {
             return res.status(400).json({ success: false, message: "Nilai isClose harus 'Y' atau 'N'." });
         }
-        await mapService.toggleClose(nomor, isClose);
+        const user = {
+            ...req.user,
+            isManager: isManagerUser(req),
+        };
+        await mapService.toggleClose(nomor, isClose, user, alasan);
         return res.status(200).json({
             success: true,
             message: `MAP berhasil di-${isClose === "Y" ? "Close" : "Open"}.`,

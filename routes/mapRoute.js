@@ -24,6 +24,13 @@ const storage = multer.diskStorage({
 const upload = multer({
     storage,
     limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+    fileFilter: (req, file, cb) => {
+        const mime = String(file.mimetype || "").toLowerCase();
+        if (mime.startsWith("image/") || mime === "application/pdf") {
+            return cb(null, true);
+        }
+        return cb(new Error("File harus berupa gambar (JPG, PNG) atau dokumen PDF."));
+    },
 });
 
 // --- LOOKUPS & HELPER ROUTES ---
@@ -43,7 +50,17 @@ router.get("/map/print/:nomor", auth, mapController.getPrintData);
 router.get("/map-form/print/:nomor", auth, mapController.getPrintData);
 
 // --- UPLOAD ROUTE ---
-router.post("/map/upload-gambar", auth, upload.single("gambar"), mapController.uploadImage);
+router.post("/map/upload-gambar", auth, (req, res, next) => {
+    upload.single("gambar")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || "Gagal memproses file upload.",
+            });
+        }
+        return next();
+    });
+}, mapController.uploadImage);
 
 // --- BROWSE & CRUD ---
 router.get("/map", auth, mapController.getBrowseList);
@@ -57,11 +74,11 @@ router.put("/map/:nomor/batal-approve", auth, mapController.batalApproveCmo);
 router.post("/map/:nomor/pin5", auth, mapController.requestPin5);
 router.patch("/map/:nomor/clear-penawaran", auth, mapController.clearPenawaran);
 
-// --- DETAIL, UPDATE & DELETE ---
+// --- DETAIL & UPDATE ---
 router.get("/map/detail/:nomor", auth, mapController.getById);
 router.get("/map-form/:nomor", auth, mapController.getById);
 router.get("/map/:nomor", auth, mapController.getById);
 router.put("/map/:nomor", auth, mapController.save);
-router.delete("/map/:nomor", auth, mapController.deleteMap);
+router.delete("/map/:nomor", auth, (req, res) => res.status(403).json({ success: false, message: "Akses hapus data MAP dinonaktifkan." }));
 
 module.exports = router;

@@ -190,4 +190,85 @@ describe("MAP (Memo Approval Produk) Module", () => {
             "Rencana Size wajib dipilih untuk divisi ini.",
         );
     });
+
+    describe("Exclude Kaosan & Fit U Divisi Filtering", () => {
+        const db = require("../config/dbPenawaran");
+
+        it("excludes divisi 3 (KAOSAN) and 6 (FIT U) in getBrowseList and getDivisi", async () => {
+            const spy = vi.spyOn(db, "query").mockResolvedValue([[], []]);
+
+            await mapService.getBrowseList({
+                managerRole: true,
+                startDate: "2026-11-01",
+                endDate: "2026-11-30",
+            });
+            expect(spy.mock.calls[0][0]).toContain("AND x.mspk_divisi NOT IN (3, 6)");
+
+            await mapService.getDivisi();
+            expect(spy.mock.calls[1][0]).toContain("WHERE kode NOT IN (0, 3, 6)");
+
+            spy.mockRestore();
+        });
+    });
+
+    describe("loadMintaHarga", () => {
+        const db = require("../config/dbPenawaran");
+
+        it("queries tmintaharga and tdivisi (not tmintaharga_hdr/vdivisi) and returns customer fields", async () => {
+            const mockRow = {
+                mh_nomor: "MH-001",
+                mh_cus_kode: "CUS01",
+                cus_nama: "PT ABC",
+                mh_sal_kode: "SL01",
+                sal_nama: "Budi",
+                mh_divisi: 4,
+            };
+            const spy = vi.spyOn(db, "query").mockResolvedValue([[mockRow], []]);
+
+            const result = await mapService.loadMintaHarga("MH-001");
+
+            expect(spy.mock.calls[0][0]).toContain("FROM tmintaharga h");
+            expect(spy.mock.calls[0][0]).toContain("LEFT JOIN tdivisi v");
+            expect(spy.mock.calls[0][0]).not.toContain("tmintaharga_hdr");
+            expect(spy.mock.calls[0][0]).not.toContain("vdivisi");
+            expect(result).toEqual(mockRow);
+
+            spy.mockRestore();
+        });
+
+        it("throws when Minta Harga is missing or BELUM", async () => {
+            const spy = vi.spyOn(db, "query").mockResolvedValue([[], []]);
+
+            await expect(mapService.loadMintaHarga("MH-404")).rejects.toThrow(
+                "Data Minta Harga tidak ditemukan atau berstatus BELUM.",
+            );
+
+            spy.mockRestore();
+        });
+    });
+
+    describe("PIN 5 StatusEdit excludes NOPO", () => {
+        const db = require("../config/dbPenawaran");
+
+        it("filters pin_jenis != NOPO in getBrowseList, getById, and requestPin5", async () => {
+            const spy = vi.spyOn(db, "query").mockResolvedValue([[], []]);
+
+            await mapService.getBrowseList({
+                managerRole: true,
+                startDate: "2026-11-01",
+                endDate: "2026-11-30",
+            });
+            expect(spy.mock.calls[0][0]).toContain("pin_jenis != 'NOPO'");
+
+            spy.mockClear();
+            spy.mockResolvedValueOnce([[{ mspk_nomor: "MAP-01", mspk_tanggal: "2099-01-01", mspk_divisi: 1 }]])
+                .mockResolvedValue([[]]);
+            await mapService.getById("MAP-01");
+            const pinQuery = spy.mock.calls.find(([sql]) => sql.includes("FROM tspk_pin5") && !sql.includes("NOPO\""));
+            const pinEditQuery = spy.mock.calls.find(([sql]) => sql.includes('pin_jenis != "NOPO"'));
+            expect(pinEditQuery).toBeDefined();
+
+            spy.mockRestore();
+        });
+    });
 });

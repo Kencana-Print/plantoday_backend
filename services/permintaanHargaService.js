@@ -2112,8 +2112,6 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
         "NEGO",
         "BELUM DIVERIFIKASI",
         "BELUM_DIVERIFIKASI",
-        "DONE",
-        "SELESAI",
     ];
     if (!editableStatuses.includes(curStatus)) {
         return {

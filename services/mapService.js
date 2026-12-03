@@ -34,7 +34,7 @@ const checkDuplikatNama = async (nama, divisi, cusKode, excludeNomor = "") => {
 // --- LOOKUP DIVISI, JENIS ORDER, PABRIK/WORKSHOP ---
 const getDivisi = async () => {
     const [rows] = await db.query(
-        `SELECT kode, divisi AS nama FROM tdivisi WHERE kode <> 0 ORDER BY kode`,
+        `SELECT kode, divisi AS nama FROM tdivisi WHERE kode NOT IN (0, 3, 6) ORDER BY kode`,
     );
     return rows;
 };
@@ -110,7 +110,7 @@ const getInitGrids = async () => {
     let sizes = [];
     try {
         const [res] = await db.query(
-            `SELECT kode, ukuran FROM retail.tukuran ORDER BY CAST(kode AS UNSIGNED)`,
+            `SELECT kode, ukuran FROM retail.tukuran WHERE kategori = '' ORDER BY CAST(kode AS UNSIGNED)`,
         );
         sizes = res;
     } catch (_) {
@@ -123,13 +123,20 @@ const getInitGrids = async () => {
             sizes = [];
         }
     }
-    const formattedSizes = sizes.map((s) => ({
-        no: String(100 + parseInt(s.kode)).slice(-2),
-        size: s.ukuran,
-        qty: 0,
-        lb: 0,
-        pb: 0,
-    }));
+    const seenSizes = new Set();
+    const formattedSizes = [];
+    for (const s of sizes) {
+        const sizeName = String(s.ukuran || "").trim();
+        if (!sizeName || seenSizes.has(sizeName)) continue;
+        seenSizes.add(sizeName);
+        formattedSizes.push({
+            no: String(100 + parseInt(s.kode)).slice(-2),
+            size: sizeName,
+            qty: 0,
+            lb: 0,
+            pb: 0,
+        });
+    }
 
     let komponen = [];
     try {
@@ -168,14 +175,14 @@ const getSpkInformasi = async (divisi) => {
 const loadMintaHarga = async (nomor) => {
     const query = `
         SELECT h.*, v.divisi, s.sal_nama, c.cus_nama, c.cus_perfect 
-        FROM tmintaharga_hdr h
-        LEFT JOIN vdivisi v ON h.mh_divisi = v.kode
+        FROM tmintaharga h
+        LEFT JOIN tdivisi v ON h.mh_divisi = v.kode
         LEFT JOIN tsales s ON s.sal_kode = h.mh_sal_kode
         LEFT JOIN tcustomer c ON c.cus_kode = h.mh_cus_kode
-        WHERE h.mh_nomor = ?
+        WHERE h.mh_nomor = ? AND h.mh_status <> "BELUM"
     `;
     const [rows] = await db.query(query, [nomor]);
-    if (rows.length === 0) throw new Error("Data Minta Harga tidak ditemukan.");
+    if (rows.length === 0) throw new Error("Data Minta Harga tidak ditemukan atau berstatus BELUM.");
     return rows[0];
 };
 
@@ -345,7 +352,7 @@ const getBrowseList = async ({
     canLihatHarga = true,
 }) => {
     let params = [`${startDate} 00:00:00`, `${endDate} 23:59:59`];
-    let whereClause = `WHERE x.mspk_tanggal >= ? AND x.mspk_tanggal <= ?`;
+    let whereClause = `WHERE x.mspk_tanggal >= ? AND x.mspk_tanggal <= ? AND x.mspk_divisi NOT IN (3, 6)`;
 
     if (!managerRole && authSalesKode) {
         whereClause += ` AND x.mspk_sal_kode = ?`;
@@ -426,7 +433,7 @@ const getBrowseList = async ({
             ) AS SPK,
             IFNULL((
                 SELECT IF(pin_acc = '' AND pin_dipakai = '', 'WAIT', IF(pin_acc = 'Y' AND pin_dipakai = '', 'ACC', IF(pin_acc = 'Y' AND pin_dipakai = 'Y', '', IF(pin_acc = 'N', 'TOLAK', ''))))
-                FROM tspk_pin5 WHERE pin_trs = 'MAP' AND pin_nomor = x.mspk_nomor ORDER BY pin_urut DESC LIMIT 1
+                FROM tspk_pin5 WHERE pin_trs = 'MAP' AND pin_jenis != 'NOPO' AND pin_nomor = x.mspk_nomor ORDER BY pin_urut DESC LIMIT 1
             ), '') AS Ngedit,
             x.mspk_newdesign AS Design_Baru,
             x.mspk_designdone AS Design_Done,
@@ -533,7 +540,7 @@ const getById = async (nomor) => {
 
     // Status Approval (PIN 5)
     const [pinRows] = await db.query(
-        `SELECT pin_urut, pin_acc, pin_dipakai FROM tspk_pin5 WHERE pin_trs = "MAP" AND pin_nomor = ? ORDER BY pin_urut DESC LIMIT 1`,
+        `SELECT pin_urut, pin_acc, pin_dipakai FROM tspk_pin5 WHERE pin_trs = "MAP" AND pin_jenis != "NOPO" AND pin_nomor = ? ORDER BY pin_urut DESC LIMIT 1`,
         [nomor],
     );
     data.StatusEdit = "";
@@ -992,7 +999,7 @@ const save = async (data, userKode, isNewMode) => {
 
             if (data.StatusEdit === "ACC") {
                 await conn.query(
-                    `UPDATE tspk_pin5 SET pin_dipakai = "Y" WHERE pin_trs = "MAP" AND pin_nomor = ? AND pin_dipakai = ""`,
+                    `UPDATE tspk_pin5 SET pin_dipakai = "Y" WHERE pin_trs = "MAP" AND pin_jenis != "NOPO" AND pin_nomor = ? AND pin_dipakai = ""`,
                     [nomorMap],
                 );
             }
@@ -1082,21 +1089,70 @@ const deleteMap = async (nomor, user) => {
 };
 
 // --- TOGGLE CLOSE / OPEN ---
-const toggleClose = async (nomor, isClose) => {
-    if (isClose === "N") {
-        const [spkRows] = await db.query(
-            `SELECT spk_nomor FROM tspk WHERE spk_memo = ? LIMIT 1`,
-            [nomor],
-        );
-        if (spkRows.length > 0) {
-            throw new Error(`MAP ini sudah jadi SPK Nomor: ${spkRows[0].spk_nomor}. Tidak bisa Open.`);
+const toggleClose = async (nomor, isClose, user = null, alasan = "") => {
+    const [mapRows] = await db.query(
+        `SELECT mspk_nomor, mspk_tanggal, mspk_sal_kode, user_create, mspk_jumlah_kirim, mspk_close
+         FROM tmemospk WHERE mspk_nomor = ?`,
+        [nomor],
+    );
+    if (mapRows.length === 0) throw new Error("Data MAP tidak ditemukan.");
+    const map = mapRows[0];
+
+    if (user && !user.isManager) {
+        const userSal = String(user.sales_kode || "").trim().toUpperCase();
+        const userKode = String(user.kode || user.nama || "").trim().toUpperCase();
+        const mapSal = String(map.mspk_sal_kode || "").trim().toUpperCase();
+        const mapCreator = String(map.user_create || "").trim().toUpperCase();
+
+        const isOwner = (userSal && userSal === mapSal) || (userKode && userKode === mapCreator);
+        if (!isOwner) {
+            throw new Error("Anda tidak berhak mengubah status close pada MAP milik sales lain.");
         }
     }
 
-    await db.query(`UPDATE tmemospk SET mspk_close = ? WHERE mspk_nomor = ?`, [
-        isClose,
-        nomor,
-    ]);
+    const zdtClose = await getTanggalTutupBuku();
+    const tglMap = new Date(map.mspk_tanggal);
+    if (zdtClose && tglMap < zdtClose) {
+        throw new Error("Transaksi sudah masuk periode Tutup Buku. Status close tidak bisa diubah.");
+    }
+
+    const [soRows] = await db.query(
+        `SELECT nomor FROM (
+            SELECT so_nomor AS nomor FROM tsalesorder WHERE so_memo = ? AND so_aktif = 'Y'
+            UNION ALL
+            SELECT spk_nomor AS nomor FROM tspk WHERE spk_memo = ?
+        ) x LIMIT 1`,
+        [nomor, nomor],
+    );
+
+    if (isClose === "N") {
+        if (soRows.length > 0) {
+            throw new Error(`MAP ini sudah jadi SO/SPK Nomor: ${soRows[0].nomor}. Tidak bisa Open.`);
+        }
+    } else {
+        if (soRows.length > 0) {
+            throw new Error(`MAP ini sudah terhubung dengan SO/SPK Nomor: ${soRows[0].nomor}. Status close dikunci.`);
+        }
+        if (Number(map.mspk_jumlah_kirim || 0) > 0) {
+            throw new Error("MAP ini sudah memiliki pengiriman barang. Tidak bisa di-Close manual.");
+        }
+        const [sjRows] = await db.query(
+            `SELECT sjd_sj_nomor FROM tsj_dtl_memo WHERE sjd_mspk_nomor = ? LIMIT 1`,
+            [nomor],
+        );
+        if (sjRows.length > 0) {
+            throw new Error(`MAP ini sudah memiliki Surat Jalan (${sjRows[0].sjd_sj_nomor}). Tidak bisa di-Close.`);
+        }
+        if (!alasan || !String(alasan).trim()) {
+            throw new Error("Alasan Close wajib diisi.");
+        }
+    }
+
+    const userMod = String(user ? (user.nama || user.sales_kode || "MOBILE") : "SYSTEM").toUpperCase().slice(0, 10);
+    await db.query(
+        `UPDATE tmemospk SET mspk_close = ?, user_modified = ?, date_modified = NOW() WHERE mspk_nomor = ?`,
+        [isClose, userMod, nomor],
+    );
 };
 
 // --- APPROVE CMO ---
@@ -1124,7 +1180,7 @@ const requestPin5 = async (nomor, alasan, userKode) => {
     if (mapRows.length === 0) throw new Error("Data MAP tidak ditemukan.");
 
     const [pinRows] = await db.query(
-        `SELECT pin_urut, pin_dipakai FROM tspk_pin5 WHERE pin_trs = "MAP" AND pin_nomor = ? ORDER BY pin_urut DESC LIMIT 1`,
+        `SELECT pin_urut, pin_dipakai FROM tspk_pin5 WHERE pin_trs = "MAP" AND pin_jenis != "NOPO" AND pin_nomor = ? ORDER BY pin_urut DESC LIMIT 1`,
         [nomor],
     );
 

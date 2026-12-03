@@ -105,6 +105,9 @@ app.use("/api", require("./routes/mapRoute"));
 app.use("/api", require("./routes/permintaanHargaRoute"));
 app.use("/api", require("./routes/potensiRoute"));
 app.use("/api", require("./routes/inkasoRoute"));
+app.use("/api/lookups", require("./routes/lookupRoute"));
+app.use("/api", require("./routes/salesOrderRoute"));
+app.use("/lookups", require("./routes/lookupRoute"));
 app.use("/lookups", require("./routes/permintaanHargaRoute"));
 
 const HOST = process.env.HOST || "0.0.0.0";
