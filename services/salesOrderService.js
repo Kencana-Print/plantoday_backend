@@ -3,6 +3,7 @@ const path = require("path");
 const sharp = require("sharp");
 const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
+const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
 const { checkPlafonSo, hitungNilaiOrder } = require("../utils/plafonHelper");
 
 // --- MAPPING FIELD FRONTEND <-> BACKEND ---
@@ -610,6 +611,17 @@ const getBrowseList = async (filters) => {
     return rows;
 };
 
+// Gambar SO: folder sama dengan Manksi ({cab}/{nomor}.jpg), fallback ke gambar MAP asalnya
+const attachImageUrls = (header, nomor) => {
+    const cab = String(header.spk_cab || "").trim() || "HO-";
+    const memo = String(header.spk_memo || "").trim();
+    header.imageUrl = buildImageUrl([
+        `${cab}/${nomor}.jpg`,
+        ...(memo ? [`${cab}/map/${memo}.jpg`] : []),
+    ]);
+    header.accImageUrl = buildImageUrl([`${cab}/${nomor}-acc.jpg`]);
+};
+
 // --- GET DETAIL SO (FORM MODE & VIEW) ---
 const getDetail = async (nomor) => {
     const [headerRows] = await db.query(
@@ -740,10 +752,7 @@ const getDetail = async (nomor) => {
 
         const komponen = await getKetKomponenGrid(nomor);
 
-        // Foto URL helper
-        const cab = header[0].spk_cab || "HO-";
-        header[0].imageUrl = `/images/${cab}/${encodeURIComponent(nomor)}.jpg`;
-        header[0].accImageUrl = `/images/${cab}/${encodeURIComponent(nomor)}-acc.jpg`;
+        attachImageUrls(header[0], nomor);
 
         return {
             header: header[0],
@@ -820,6 +829,7 @@ const getDetail = async (nomor) => {
     );
 
     const komponen = await getKetKomponenGrid(nomor);
+    attachImageUrls(header[0], nomor);
 
     return {
         header: header[0],
@@ -2026,6 +2036,8 @@ const processImage = async (tempFilePath, cabang, spkNomor, type = "MAIN") => {
     if (!fs.existsSync(tempFilePath)) {
         throw new Error("File sumber sementara tidak ditemukan.");
     }
+    cabang = assertSafeSegment(cabang || "HO-", "Cabang");
+    spkNomor = assertSafeSegment(spkNomor, "Nomor SO");
     const finalFileName = type === "ACC" ? `${spkNomor}-acc.jpg` : `${spkNomor}.jpg`;
     const branchFolderPath = path.join(getPublicImageDir(), cabang || "HO-");
     if (!fs.existsSync(branchFolderPath)) {

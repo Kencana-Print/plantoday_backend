@@ -64,19 +64,15 @@ const serveMountImages = express.static(IMAGE_MOUNT_DIR, {
 app.use("/file-gambar", serveMountImages);
 app.use("/api/file-gambar", serveMountImages);
 
-const {
-    smartImageMiddleware,
-    getPublicImageDir,
-} = require("./middleware/smartImageMiddleware");
-
-const servePublicImages = express.static(getPublicImageDir(), {
-    setHeaders: (res) => {
-        res.set("Access-Control-Allow-Origin", "*");
-        res.set("Cross-Origin-Resource-Policy", "cross-origin");
-    },
-});
-app.use("/images", smartImageMiddleware, servePublicImages);
-app.use("/api/images", smartImageMiddleware, servePublicImages);
+// Gambar MAP & SO (folder yang sama dengan Manksi) lewat URL bertanda tangan
+const { serveSignedImage } = require("./utils/signedImage");
+const { getPublicImageDir } = require("./middleware/smartImageMiddleware");
+app.get("/api/gambar", serveSignedImage);
+if (!process.env.IMAGE_PUBLIC_DIR) {
+    console.warn(
+        `[Gambar] IMAGE_PUBLIC_DIR belum diset, MAP/SO memakai ${getPublicImageDir()} (TIDAK terbaca oleh Manksi)`,
+    );
+}
 
 app.use(express.json({ limit: "3mb" }));
 app.use(express.urlencoded({ extended: true, limit: "3mb" }));

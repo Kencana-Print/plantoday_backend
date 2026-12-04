@@ -48,7 +48,7 @@ const checkFileExists = async (filePath, timeoutMs = 800) => {
 const sendResolvedFile = (res, filePath) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Cache-Control", "public, max-age=604800");
+    res.setHeader("Cache-Control", "private, no-cache");
     return res.sendFile(path.resolve(filePath));
 };
 
@@ -69,10 +69,12 @@ const smartImageMiddleware = async (req, res, next) => {
         const mhDir = getMintaHargaDir();
 
         // 1. Cek langsung di public/images/<cleanPath> (e.g. P05/map/MAP-MD-MT-001422.jpg)
-        const directPublicPath = path.join(publicDir, cleanPath);
-        if (isSafeSubPath(publicDir, directPublicPath)) {
-            if (await checkFileExists(directPublicPath)) {
-                return sendResolvedFile(res, directPublicPath);
+        // lalu di folder lokal PlanToday (upload lama sebelum memakai folder Manksi)
+        const localPublicDir = path.join(process.cwd(), "public", "images");
+        for (const root of new Set([path.resolve(publicDir), localPublicDir])) {
+            const directPath = path.join(root, cleanPath);
+            if (isSafeSubPath(root, directPath) && (await checkFileExists(directPath))) {
+                return sendResolvedFile(res, directPath);
             }
         }
 
@@ -140,7 +142,8 @@ const smartImageMiddleware = async (req, res, next) => {
         }
 
         // 5. Fallback cerdas untuk MAP via referensi MintaHarga / Referensi Revisi di database
-        if (isMapSubpath) {
+        // (hanya gambar desain; jangan tampilkan desain sebagai bukti PO/ACC)
+        if (isMapSubpath && !/-(po|acc)\.\w+$/i.test(filename)) {
             try {
                 const db = require("../config/dbPenawaran");
                 const mapNomor = filename.replace(/\.(jpg|jpeg|png|pdf)$/i, "").replace(/-po$|-acc$/i, "");

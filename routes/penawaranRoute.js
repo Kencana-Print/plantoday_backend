@@ -15,25 +15,17 @@ router.get("/penawaran/master/confirm", auth, penawaranController.getMasterPenaw
 // List
 router.get("/penawaran", auth, penawaranController.getPenawaranList);
 
-// Detail (supports nomor containing slashes, e.g. 01132/JA/2026) {*nomor} captures all segments
-router.get("/penawaran/{*nomor}", auth, penawaranController.getPenawaranDetail);
-
 // Create
 router.post("/penawaran", auth, penawaranController.createPenawaran);
 
-// Update
-router.put("/penawaran/{*nomor}", auth, penawaranController.updatePenawaran);
+// Nomor penawaran mengandung slash (01132/JA/2026), jadi dipakai wildcard.
+// Rute dengan akhiran HARUS di atas rute wildcard polos, kalau tidak akan tertelan.
+router.get("/penawaran/*nomor/activity-logs", auth, penawaranController.getPenawaranActivityLogs);
+router.put("/penawaran/*nomor/status", auth, penawaranController.updatePenawaranStatusDetail);
+router.post("/penawaran/*nomor/pengajuan-perubahan", auth, penawaranController.requestApprovalPerubahan);
+router.post("/penawaran/*nomor/approve", auth, penawaranController.approvePenawaran);
 
-// Update status
-router.put("/penawaran/{*nomor}/status", auth, penawaranController.updatePenawaranStatusDetail);
-
-// Approval request
-router.post("/penawaran/{*nomor}/pengajuan-perubahan", auth, penawaranController.requestApprovalPerubahan);
-
-// Approve
-router.post("/penawaran/{*nomor}/approve", auth, penawaranController.approvePenawaran);
-
-// Activity logs
-router.get("/penawaran/{*nomor}/activity-logs", auth, penawaranController.getPenawaranActivityLogs);
+router.get("/penawaran/*nomor", auth, penawaranController.getPenawaranDetail);
+router.put("/penawaran/*nomor", auth, penawaranController.updatePenawaran);
 
 module.exports = router;

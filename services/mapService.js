@@ -3,6 +3,7 @@ const path = require("path");
 const sharp = require("sharp");
 const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
+const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
 
 const safeNum = (val) => {
     const parsed = parseFloat(String(val || "").replace(/,/g, ""));
@@ -301,6 +302,9 @@ const processImage = async (tempFilePath, cabang, type, mapNomor, mimetype) => {
     if (!fs.existsSync(tempFilePath)) {
         throw new Error("File sumber sementara tidak ditemukan.");
     }
+
+    cabang = assertSafeSegment(cabang || "HO-", "Cabang");
+    mapNomor = assertSafeSegment(mapNomor, "Nomor MAP");
 
     const isPdf = mimetype === "application/pdf";
     const ext = isPdf ? "pdf" : "jpg";
@@ -619,23 +623,19 @@ const getById = async (nomor) => {
     data.DivisiKode = Number(data.mspk_divisi || 0);
     data.Divisi = data.Divisi || "";
 
-    // Media / Image URLs (identik pola Manksi: /images/{cab}/map/{nomor}.jpg + fallback /file-gambar/)
-    const cabStr = String(data.mspk_cab || data.Cab || "HO-").trim() || "HO-";
-    const nomorEnc = encodeURIComponent(data.mspk_nomor);
+    // Gambar: folder & nama file sama dengan Manksi ({cab}/map/{nomor}.jpg)
+    const mapDir = `${String(data.mspk_cab || data.Cab || "").trim() || "HO-"}/map`;
     const refStr = String(data.mspk_referensi || data.Referensi || "").trim();
     const mhStr = String(data.mspk_mh_nomor || data.MintaHarga || "").trim();
 
-    data.imageUrl = `/images/${cabStr}/map/${nomorEnc}.jpg`;
-    data.poImageUrl = `/images/${cabStr}/map/${nomorEnc}-po.jpg`;
-    data.accImageUrl = `/images/${cabStr}/map/${nomorEnc}-acc.jpg`;
-
-    const candidates = [`/images/${cabStr}/map/${nomorEnc}.jpg`];
-    if (refStr) candidates.push(`/images/${cabStr}/map/${encodeURIComponent(refStr)}.jpg`);
-    if (mhStr) candidates.push(`/images/HO-/mintaharga/${encodeURIComponent(mhStr)}.jpg`);
-    candidates.push(`/file-gambar/${nomorEnc}.jpg`);
-    if (refStr) candidates.push(`/file-gambar/${encodeURIComponent(refStr)}.jpg`);
-    if (mhStr) candidates.push(`/file-gambar/mintaharga/${encodeURIComponent(mhStr)}.jpg`);
-    data.imageCandidates = candidates;
+    data.imageUrl = buildImageUrl([
+        `${mapDir}/${data.mspk_nomor}.jpg`,
+        ...(refStr ? [`${mapDir}/${refStr}.jpg`] : []),
+        ...(mhStr ? [`HO-/mintaharga/${mhStr}.jpg`] : []),
+    ]);
+    data.poImageUrl = buildImageUrl([`${mapDir}/${data.mspk_nomor}-po.jpg`]);
+    data.accImageUrl = buildImageUrl([`${mapDir}/${data.mspk_nomor}-acc.jpg`]);
+    data.imageCandidates = [data.imageUrl];
 
     return data;
 };
