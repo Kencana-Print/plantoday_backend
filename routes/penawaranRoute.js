@@ -3,52 +3,80 @@ const router = express.Router();
 const penawaranController = require("../controllers/penawaranController");
 const auth = require("../middleware/auth");
 
-router.get("/penawaran", auth, penawaranController.getPenawaranList);
-router.get(/^\/penawaran\/(?!master(?:\\/|$))(.+)$/, auth, penawaranController.getPenawaranDetail);
-router.post("/penawaran", auth, penawaranController.createPenawaran);
-router.put(/^\/penawaran\/(?!master(?:\\/|$))(.+)$/, auth, penawaranController.updatePenawaran);
+// Master routes first (more specific)
+router.get(
+  "/penaworan/master/nomor",
+  penawaranController.getMasterPenawaranNomor,
+);
+router.get(
+  "/penaworan/master/permintaan-harga",
+  auth,
+  penawaranController.getMasterPermintaanHargaForPenawaran,
+);
+router.get(
+  "/penaworan/master/perusahaan",
+  auth,
+  penawaranController.getMasterPerusahaan,
+);
+router.get(
+  "/penaworan/master/customer",
+  auth,
+  penawaranController.getMasterCustomer,
+);
+router.get(
+  "/penaworan/master/sales",
+  auth,
+  penawaranController.getMasterSales,
+);
+router.get(
+  "/penaworan/master/batal",
+  auth,
+  penawaranController.getMasterPenawaranBatal,
+);
+router.get(
+  "/penaworan/master/confirm",
+  auth,
+  penawaranController.getMasterPenawaranConfirm,
+);
+
+// List
+router.get("/penaworan", auth, penawaranController.getPenawaranList);
+
+// Detail (supports nomor containing slashes, e.g. 01132/JA/2026)
+router.get("^/penaworan/(.+)$", auth, penawaranController.getPenaworanDetail);
+
+// Create
+router.post("/penaworan", auth, penawaranController.createPenawaran);
+
+// Update
+router.put("^/penaworan/(.+)$", auth, penawaranController.updatePenawaran);
+
+// Update status
 router.put(
-    "/penawaran/:nomor/status",
-    auth,
-    penawaranController.updatePenawaranStatusDetail,
+  "^/penaworan/(.+)/status$",
+  auth,
+  penawaranController.updatePenawaranStatusDetail,
 );
+
+// Approval request
 router.post(
-    "/penawaran/:nomor/pengajuan-perubahan",
-    auth,
-    penawaranController.requestApprovalPerubahan,
+  "^/penaworan/(.+)/pengajuan-perubahan$",
+  auth,
+  penawaranController.requestApprovalPerubahan,
 );
+
+// Approve
 router.post(
-    "/penawaran/:nomor/approve",
-    auth,
-    penawaranController.approvePenawaran,
+  "^/penaworan/(.+)/approve$",
+  auth,
+  penawaranController.approvePenawaran,
 );
+
+// Activity logs
 router.get(
-    "/penawaran/:nomor/activity-logs",
-    auth,
-    penawaranController.getPenawaranActivityLogs,
-);
-router.get(
-    "/penawaran/master/nomor",
-    penawaranController.getMasterPenawaranNomor,
-);
-router.get(
-    "/penawaran/master/permintaan-harga",
-    auth,
-    penawaranController.getMasterPermintaanHargaForPenawaran,
-);
-router.get(
-    "/penawaran/master/perusahaan",
-    penawaranController.getMasterPerusahaan,
-);
-router.get("/penawaran/master/customer", penawaranController.getMasterCustomer);
-router.get("/penawaran/master/sales", penawaranController.getMasterSales);
-router.get(
-    "/penawaran/master/batal",
-    penawaranController.getMasterPenawaranBatal,
-);
-router.get(
-    "/penawaran/master/confirm",
-    penawaranController.getMasterPenawaranConfirm,
+  "^/penaworan/(.+)/activity-logs$",
+  auth,
+  penawaranController.getPenawaranActivityLogs,
 );
 
 module.exports = router;
