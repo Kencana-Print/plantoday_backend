@@ -97,7 +97,7 @@ const getPenawaranDetail = async (req, res) => {
             });
         }
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         if (!nomor) {
             return res.status(400).json({
                 success: false,
@@ -168,7 +168,7 @@ const updatePenawaran = async (req, res) => {
         const schemaReady = await handleSchemaCheck(res);
         if (!schemaReady) return;
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         if (!nomor) {
             return res.status(400).json({
                 success: false,
@@ -379,7 +379,7 @@ const updatePenawaranStatusDetail = async (req, res) => {
         const schemaReady = await handleSchemaCheck(res);
         if (!schemaReady) return;
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         const updates = Array.isArray(req.body.updates) ? req.body.updates : [];
 
         if (!nomor) {
@@ -458,7 +458,7 @@ const requestApprovalPerubahan = async (req, res) => {
         const schemaReady = await handleSchemaCheck(res);
         if (!schemaReady) return;
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         const alasan = String(req.body.alasan || "").trim();
 
         if (!nomor) {
@@ -499,7 +499,7 @@ const getPenawaranActivityLogs = async (req, res) => {
         const schemaReady = await handleSchemaCheck(res);
         if (!schemaReady) return;
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         if (!nomor) {
             return res.status(400).json({
                 success: false,
@@ -536,7 +536,7 @@ const approvePenawaran = async (req, res) => {
             });
         }
 
-        const nomor = String(req.params.nomor || "").trim();
+        const nomor = String(req.params.nomor || req.params[0] || "").trim();
         if (!nomor) {
             return res.status(400).json({
                 success: false,
