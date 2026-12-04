@@ -5,6 +5,7 @@ const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
 const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
 const { checkPlafonSo, hitungNilaiOrder } = require("../utils/plafonHelper");
+const { assertDocumentEditable } = require("../utils/documentEditGuard");
 
 // --- MAPPING FIELD FRONTEND <-> BACKEND ---
 // Kontrak payload frontend menggunakan prefix spk_*, sedangkan kolom fisik tsalesorder menggunakan so_*.
@@ -709,8 +710,7 @@ const getDetail = async (nomor) => {
         header[0].isTutupBuku = !!(
             zdtClose &&
             tglDok < zdtClose &&
-            !(await getApprovedTutupBukuPin(null, nomor)) &&
-            ppicInfo.Ngedit !== "ACC"
+            !(await getApprovedTutupBukuPin(null, nomor))
         );
         Object.assign(
             header[0],
@@ -812,8 +812,7 @@ const getDetail = async (nomor) => {
     header[0].isTutupBuku = !!(
         zdtClose &&
         tglDok < zdtClose &&
-        !(await getApprovedTutupBukuPin(null, nomor)) &&
-        ppicInfo.Ngedit !== "ACC"
+        !(await getApprovedTutupBukuPin(null, nomor))
     );
 
     const [dtlSize] = await db.query(
@@ -1012,11 +1011,34 @@ const saveData = async (payload, user) => {
             ]);
         } else {
             const [existingRows] = await conn.query(
-                `SELECT so_acc_customer, so_cmo, so_harga, so_hargariil, so_pen_nomor, so_pen_id
-                 FROM tsalesorder WHERE so_nomor = ?`,
+                `SELECT so_acc_customer, so_cmo, so_harga, so_hargariil, so_pen_nomor, so_pen_id,
+                        so_sal_kode, user_create, so_close, so_tanggal, so_divisi
+                 FROM tsalesorder WHERE so_nomor = ? FOR UPDATE`,
                 [nomor],
             );
-            const existingData = existingRows[0] || {};
+            const existingData = existingRows[0];
+            if (!existingData) {
+                throw new Error("SO tidak ditemukan atau merupakan data legacy (read-only).");
+            }
+            assertDocumentEditable({
+                label: "SO",
+                salesKode: existingData.so_sal_kode,
+                userCreate: existingData.user_create,
+                isClosed: Number(existingData.so_close) === 1,
+                statusPin: ppicInfo.Ngedit,
+                isTutupBuku: !!(
+                    zdtClose &&
+                    new Date(existingData.so_tanggal) < zdtClose &&
+                    !approvedTutupBukuUrut
+                ),
+                user,
+            });
+            if (
+                String(existingData.so_divisi || "").charAt(0) === "3" &&
+                String(existingData.so_cmo || "").trim() !== ""
+            ) {
+                throw new Error("SO divisi Kaosan yang sudah di-approve CMO hanya bisa diubah oleh CMO lewat MANKSI.");
+            }
             penLama = {
                 nomor: existingData.so_pen_nomor || "",
                 id: existingData.so_pen_id || "",

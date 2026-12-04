@@ -7,6 +7,7 @@ const {
 } = require("../utils/trackingHelper");
 
 const buildUser = (req) => ({
+    id: req.user?.id,
     kode: req.user?.sales_kode || req.user?.id || req.user?.nama || "MOBILE",
     sales_kode: req.user?.sales_kode || "",
     nama: req.user?.nama || "",

@@ -53,7 +53,12 @@ const save = async (req, res) => {
         }
         const isNewMode = !body.Nomor || body.Nomor === "Baru= Nomor Otomatis";
         const userKode = (req.user?.nama || req.user?.sales_kode || "MOBILE").toUpperCase();
-        const savedNomor = await mapService.save(body, userKode, isNewMode);
+        const savedNomor = await mapService.save(body, userKode, isNewMode, {
+            id: req.user?.id,
+            nama: req.user?.nama,
+            sales_kode: req.user?.sales_kode,
+            isManager: isManagerUser(req),
+        });
 
         return res.status(200).json({
             success: true,

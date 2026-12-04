@@ -4,6 +4,7 @@ const sharp = require("sharp");
 const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
 const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
+const { assertDocumentEditable } = require("../utils/documentEditGuard");
 
 const safeNum = (val) => {
     const parsed = parseFloat(String(val || "").replace(/,/g, ""));
@@ -699,7 +700,7 @@ const getNamaSuggestions = async (keyword, divisi, cusKode) => {
 };
 
 // --- SAVE MAP (CREATE / UPDATE) ---
-const save = async (data, userKode, isNewMode) => {
+const save = async (data, userKode, isNewMode, user) => {
     const conn = await db.getConnection();
 
     try {
@@ -710,7 +711,8 @@ const save = async (data, userKode, isNewMode) => {
 
         // 1. Validasi Tutup Buku
         const zdtClose = await getTanggalTutupBuku();
-        if (zdtClose && tglMap < zdtClose && data.StatusEdit !== "ACC") {
+        // Mode edit diperiksa belakangan memakai data database.
+        if (isNewMode && zdtClose && tglMap < zdtClose) {
             throw new Error("Anda tidak boleh input di tanggal periode yang sudah diclose.");
         }
 
@@ -995,9 +997,39 @@ const save = async (data, userKode, isNewMode) => {
                 nomorMap,
             ];
 
+            const [[lama]] = await conn.query(
+                `SELECT mspk_tanggal, mspk_sal_kode, user_create, mspk_close
+                 FROM tmemospk WHERE mspk_nomor = ? FOR UPDATE`,
+                [nomorMap],
+            );
+            if (!lama) throw new Error("Data MAP tidak ditemukan.");
+            const [pinRows] = await conn.query(
+                `SELECT pin_acc, pin_dipakai FROM tspk_pin5 WHERE pin_trs = "MAP" AND pin_jenis != "NOPO" AND pin_nomor = ? ORDER BY pin_urut DESC LIMIT 1`,
+                [nomorMap],
+            );
+            const pin = pinRows[0];
+            let statusPin = "";
+            if (pin?.pin_acc === "N") statusPin = "TOLAK";
+            else if (pin && pin.pin_dipakai === "") {
+                statusPin = pin.pin_acc === "Y" ? "ACC" : "WAIT";
+            }
+            assertDocumentEditable({
+                label: "MAP",
+                salesKode: lama.mspk_sal_kode,
+                userCreate: lama.user_create,
+                isClosed: lama.mspk_close === "Y",
+                statusPin,
+                isTutupBuku: !!(
+                    zdtClose &&
+                    new Date(lama.mspk_tanggal) < zdtClose &&
+                    statusPin !== "ACC"
+                ),
+                user,
+            });
+
             await conn.query(updateQ, updateParams);
 
-            if (data.StatusEdit === "ACC") {
+            if (statusPin === "ACC") {
                 await conn.query(
                     `UPDATE tspk_pin5 SET pin_dipakai = "Y" WHERE pin_trs = "MAP" AND pin_jenis != "NOPO" AND pin_nomor = ? AND pin_dipakai = ""`,
                     [nomorMap],
