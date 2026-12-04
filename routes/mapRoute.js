@@ -81,4 +81,31 @@ router.get("/map/:nomor", auth, mapController.getById);
 router.put("/map/:nomor", auth, mapController.save);
 router.delete("/map/:nomor", auth, (req, res) => res.status(403).json({ success: false, message: "Akses hapus data MAP dinonaktifkan." }));
 
+// --- ALIAS KOMPATIBEL MANKSI (frontend memanggil /penjualan/map-form/...) ---
+// Pertahankan route lama /api/map... supaya PlanToday existing tetap jalan.
+router.get("/penjualan/map-form/:nomor", auth, mapController.getById);
+router.post("/penjualan/map-form/save", auth, mapController.save);
+router.put("/penjualan/map-form/:nomor", auth, mapController.save);
+router.patch("/penjualan/map-form/:nomor/clear-penawaran", auth, mapController.clearPenawaran);
+router.post("/penjualan/map-form/upload-gambar", auth, (req, res, next) => {
+    upload.single("gambar")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || "Gagal memproses file upload.",
+            });
+        }
+        return next();
+    });
+}, mapController.uploadImage);
+// Lookup helper alias (nama path disamakan MANKSI)
+router.get("/penjualan/map-form/init-grids", auth, mapController.getInitGrids);
+router.get("/penjualan/map-form/spk-informasi/:divisi", auth, mapController.getSpkInformasi);
+router.get("/penjualan/map-form/minta-harga/:nomor", auth, mapController.loadMintaHarga);
+router.get("/penjualan/map-form/katalog/customer/:cusKode", auth, mapController.getKatalogCustomer);
+router.get("/penjualan/map-form/search-lhk-desain", auth, mapController.searchLhkDesain);
+router.get("/penjualan/map-form/check-duplikat", auth, mapController.checkDuplikatNama);
+router.get("/penjualan/map-form/nama-suggestions", auth, mapController.getNamaSuggestions);
+router.get("/penjualan/map-form/print/:nomor", auth, mapController.getPrintData);
+
 module.exports = router;

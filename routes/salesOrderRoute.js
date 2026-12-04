@@ -81,4 +81,29 @@ router.get("/so/:nomor", auth, salesOrderController.getDetail);
 router.put("/so/:nomor", auth, salesOrderController.save);
 router.delete("/so/:nomor", auth, (req, res) => res.status(403).json({ success: false, message: "Akses hapus data SO dinonaktifkan." }));
 
+// --- ALIAS KOMPATIBEL MANKSI (frontend memanggil /penjualan/sales-order/form/...) ---
+router.get("/penjualan/sales-order/form/detail", auth, salesOrderController.getDetail);
+router.post("/penjualan/sales-order/form/save", auth, salesOrderController.save);
+router.post("/penjualan/sales-order/form/upload-gambar", auth, (req, res, next) => {
+    upload.single("gambar")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || "Gagal memproses file gambar.",
+            });
+        }
+        return next();
+    });
+}, salesOrderController.uploadImage);
+router.get("/penjualan/sales-order/form/init-sizes", auth, salesOrderController.getInitSizes);
+router.get("/penjualan/sales-order/form/standar-ukuran", auth, salesOrderController.getStandarUkuran);
+router.get("/penjualan/sales-order/form/komponen-master", auth, salesOrderController.getKomponenMaster);
+router.get("/penjualan/sales-order/form/spk-informasi/:divisi", auth, salesOrderController.getSpkInformasi);
+router.get("/penjualan/sales-order/form/katalog/customer/:cusKode", auth, salesOrderController.getKatalogCustomer);
+router.get("/penjualan/sales-order/form/memo-detail", auth, salesOrderController.getMemoDetail);
+router.get("/penjualan/sales-order/form/memo-detail/:nomor", auth, salesOrderController.getMemoDetail);
+router.get("/penjualan/sales-order/form/repeat-detail", auth, salesOrderController.getRepeatDetail);
+router.get("/penjualan/sales-order/form/repeat-detail/:nomor", auth, salesOrderController.getRepeatDetail);
+router.get("/penjualan/sales-order/form/validate", auth, salesOrderController.validateField);
+
 module.exports = router;
