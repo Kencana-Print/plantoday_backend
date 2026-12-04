@@ -99,22 +99,6 @@ const deleteOrder = async (req, res) => {
     }
 };
 
-const toggleClose = async (req, res) => {
-    try {
-        const { nomor } = req.params;
-        const { alasan, isClose } = req.body;
-        const user = buildUser(req);
-        const closeBool = isClose === "Y" || isClose === 1 || isClose === true;
-        await salesOrderService.toggleStatus(nomor, alasan || "", closeBool, user);
-        return res.status(200).json({
-            success: true,
-            message: `Status berhasil diubah ke ${closeBool ? "Closed" : "Open"}.`,
-        });
-    } catch (error) {
-        return res.status(400).json({ success: false, message: error.message });
-    }
-};
-
 const requestPin = async (req, res) => {
     try {
         const { nomor } = req.params;
@@ -307,7 +291,6 @@ module.exports = {
     getDetail,
     save,
     deleteOrder,
-    toggleClose,
     requestPin,
     getSizes,
     validateField,

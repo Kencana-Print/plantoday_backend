@@ -71,8 +71,6 @@ router.post("/so", auth, salesOrderController.save);
 router.get("/so/detail", auth, salesOrderController.getDetail);
 router.get("/so/detail/:nomor", auth, salesOrderController.getDetail);
 router.get("/so/:nomor/sizes", auth, salesOrderController.getSizes);
-router.put("/so/:nomor/close", auth, salesOrderController.toggleClose);
-router.put("/so/:nomor/toggle-close", auth, salesOrderController.toggleClose);
 router.post("/so/:nomor/request-pin", auth, salesOrderController.requestPin);
 router.post("/so/:nomor/pin5", auth, salesOrderController.requestPin);
 

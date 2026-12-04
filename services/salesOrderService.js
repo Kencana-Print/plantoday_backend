@@ -1438,55 +1438,6 @@ const deleteOrder = async (nomor, user) => {
     }
 };
 
-// --- TOGGLE CLOSE / OPEN SO ---
-const toggleStatus = async (nomor, alasan, isClose, user) => {
-    const loc = await resolveSoLocation(nomor);
-    if (!loc) throw new Error("Data SO tidak ditemukan.");
-
-    const table = loc === "new" ? "tsalesorder" : "tspk";
-    const prefix = loc === "new" ? "so_" : "spk_";
-
-    const [rows] = await db.query(
-        `SELECT ${prefix}tanggal AS tanggal, ${prefix}sal_kode AS sal_kode, user_create, ${prefix}jumlah_kirim AS kirim
-         FROM ${table} WHERE ${prefix}nomor = ?`,
-        [nomor],
-    );
-    if (rows.length === 0) throw new Error("Data SO tidak ditemukan.");
-    const data = rows[0];
-
-    if (user && !user.isManager) {
-        const userSal = String(user.sales_kode || "").trim().toUpperCase();
-        const userKode = String(user.kode || user.nama || "").trim().toUpperCase();
-        const soSal = String(data.sal_kode || "").trim().toUpperCase();
-        const soCreator = String(data.user_create || "").trim().toUpperCase();
-
-        const isOwner = (userSal && userSal === soSal) || (userKode && userKode === soCreator);
-        if (!isOwner) {
-            throw new Error("Anda tidak berhak mengubah status close SO milik sales lain.");
-        }
-    }
-
-    const zdtClose = await getTanggalTutupBuku();
-    if (zdtClose && new Date(data.tanggal) < zdtClose) {
-        throw new Error("Transaksi sudah masuk periode Tutup Buku. Status close tidak bisa diubah.");
-    }
-
-    const statusBit = isClose ? 1 : 0;
-    const userMod = String(user?.nama || user?.sales_kode || "MOBILE").toUpperCase().slice(0, 10);
-
-    if (loc === "new") {
-        await db.query(
-            `UPDATE tsalesorder SET so_close = ?, so_close_alasan = ?, user_modified = ?, date_modified = NOW() WHERE so_nomor = ?`,
-            [statusBit, alasan || "", userMod, nomor],
-        );
-    } else {
-        await db.query(
-            `UPDATE tspk SET spk_close = ?, spk_close_alasan = ?, user_modified = ?, date_modified = NOW() WHERE spk_nomor = ?`,
-            [statusBit, alasan || "", userMod, nomor],
-        );
-    }
-};
-
 // --- REQUEST PIN 5 (UBAH / TUTUPBUKU / INVOICE) ---
 const requestPin = async (nomor, alasan, userKode) => {
     const loc = await resolveSoLocation(nomor);
@@ -2131,7 +2082,6 @@ module.exports = {
     getDetail,
     saveData,
     deleteOrder,
-    toggleStatus,
     requestPin,
     getMemoDetail,
     validateField,

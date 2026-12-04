@@ -170,7 +170,6 @@ describe("Sales Order (SO) Module", () => {
         expect(typeof salesOrderService.getDetail).toBe("function");
         expect(typeof salesOrderService.saveData).toBe("function");
         expect(typeof salesOrderService.deleteOrder).toBe("function");
-        expect(typeof salesOrderService.toggleStatus).toBe("function");
         expect(typeof salesOrderService.requestPin).toBe("function");
         expect(typeof salesOrderService.getMemoDetail).toBe("function");
         expect(typeof salesOrderService.validateField).toBe("function");
@@ -189,7 +188,6 @@ describe("Sales Order (SO) Module", () => {
         expect(typeof salesOrderController.getDetail).toBe("function");
         expect(typeof salesOrderController.save).toBe("function");
         expect(typeof salesOrderController.deleteOrder).toBe("function");
-        expect(typeof salesOrderController.toggleClose).toBe("function");
         expect(typeof salesOrderController.requestPin).toBe("function");
         expect(typeof salesOrderController.getSizes).toBe("function");
         expect(typeof salesOrderController.validateField).toBe("function");
@@ -223,7 +221,6 @@ describe("Sales Order (SO) Module", () => {
                 { path: "/so/detail/:nomor", methods: ["get"] },
                 { path: "/so/validate", methods: ["get"] },
                 { path: "/so/memo-detail", methods: ["get"] },
-                { path: "/so/:nomor/close", methods: ["put"] },
                 { path: "/so/:nomor/request-pin", methods: ["post"] },
                 { path: "/so/:nomor/sizes", methods: ["get"] },
                 { path: "/so/:nomor", methods: ["delete"] },
@@ -231,6 +228,15 @@ describe("Sales Order (SO) Module", () => {
                 { path: "/so/upload-gambar", methods: ["post"] },
             ]),
         );
+    });
+
+    it("tidak menyediakan close/open SO untuk aplikasi sales", () => {
+        expect(salesOrderService.toggleStatus).toBeUndefined();
+        expect(salesOrderController.toggleClose).toBeUndefined();
+        const paths = salesOrderRoute.stack
+            .filter((layer) => layer.route)
+            .map((layer) => layer.route.path);
+        expect(paths.filter((path) => path.includes("close"))).toEqual([]);
     });
 
     it("excludes divisi 3 and 6 in getBrowseList and getKatalogCustomer", async () => {
