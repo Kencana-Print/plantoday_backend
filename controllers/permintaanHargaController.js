@@ -207,27 +207,6 @@ const uploadPermintaanHargaImage = async (req, res) => {
     }
 };
 
-const uploadPermintaanHargaImageInternal = async (req, res) => {
-    try {
-        const nomor = String(req.params.nomor || "").trim();
-        const slot = String(req.params.slot || "1").trim();
-        const result =
-            await permintaanHargaService.uploadPermintaanHargaImageInternal({
-                nomor,
-                slot,
-                file: req.file,
-                reqOrigin: getReqOrigin(req),
-            });
-        return res.status(result.status).json(result.body);
-    } catch (err) {
-        return res.status(500).json({
-            success: false,
-            message:
-                err.sqlMessage || err.message || "Gagal upload internal gambar",
-        });
-    }
-};
-
 const uploadPermintaanHargaImageBase64 = async (req, res) => {
     try {
         const nomor = String(req.params.nomor || "").trim();
@@ -541,7 +520,6 @@ module.exports = {
     copyPermintaanHarga,
     deletePermintaanHarga,
     uploadPermintaanHargaImage,
-    uploadPermintaanHargaImageInternal,
     uploadPermintaanHargaImageBase64,
     deletePermintaanHargaImage,
     getPermintaanHargaStatusCounts,

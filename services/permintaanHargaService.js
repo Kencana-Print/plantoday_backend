@@ -181,6 +181,68 @@ const getExistingImageMeta = (nomor, slot) => {
     return { fileName, absolutePath };
 };
 
+const MAX_UPLOAD_BYTES = 1024 * 1024; // 1MB
+
+/** Mengolah lalu menyimpan foto; file lama tidak disentuh bila ditolak. */
+const savePermintaanHargaImage = async (input, nomor, slot) => {
+    const reject = (message) => ({ error: { status: 400, body: { success: false, message } } });
+    let output;
+    try {
+        output = await sharp(input)
+            .rotate()
+            // PNG transparan diberi latar putih, sama seperti Manksi.
+            .flatten({ background: { r: 255, g: 255, b: 255 } })
+            .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
+            .jpeg({ quality: 80 })
+            .toBuffer();
+    } catch (err) {
+        console.error("[PermintaanHarga][Upload][SharpError]", err.message);
+        return reject("File gambar rusak atau tidak dapat dibaca");
+    }
+    if (output.length > MAX_UPLOAD_BYTES) {
+        return reject(
+            `Ukuran gambar melebihi batas maksimal 1MB (ukuran file: ${(output.length / MAX_UPLOAD_BYTES).toFixed(2)} MB)`,
+        );
+    }
+
+    const safeNomor = String(nomor || "")
+        .trim()
+        .replace(/[^A-Z0-9.\-_]/gi, "_");
+    const fileName = `${safeNomor}${String(slot) === "2" ? "-2" : ""}.jpg`;
+    const targetPath = path.join(UPLOAD_DIR, fileName);
+    await fs.promises.writeFile(targetPath, output);
+    await ensureImageUnder500KB(targetPath);
+    return { fileName, targetPath };
+};
+
+/**
+ * Foto pertama Pra Order menjadi foto Permintaan Harga (sama seperti Manksi).
+ * Foto yang sudah ada tidak ditimpa, dan kegagalan tidak membatalkan simpan.
+ */
+const copyPraOrderImage = async (proNomor, mhNomor) => {
+    try {
+        const [rows] = await db.query(
+            `SELECT prog_file_path FROM tpraorder_gambar
+             WHERE prog_pro_nomor = ? ORDER BY prog_urut ASC LIMIT 1`,
+            [String(proNomor).trim()],
+        );
+        if (!rows?.length) return false;
+        const safeNomor = String(mhNomor).trim().replace(/[^A-Z0-9.\-_]/gi, "_");
+        await fs.promises.copyFile(
+            // Folder praorder bersebelahan dengan folder mintaharga.
+            path.join(UPLOAD_DIR, "..", "praorder", path.basename(rows[0].prog_file_path)),
+            path.join(UPLOAD_DIR, `${safeNomor}.jpg`),
+            fs.constants.COPYFILE_EXCL,
+        );
+        return true;
+    } catch (err) {
+        if (err.code !== "EEXIST") {
+            console.warn("[PermintaanHarga][CopyPraOrderImage][Warn]", err.message);
+        }
+        return false;
+    }
+};
+
 const getYearFromTanggal = (tanggal) =>
     Number(String(tanggal || "").slice(0, 4));
 
@@ -2076,6 +2138,8 @@ const createPermintaanHarga = async ({ body, user }) => {
         }
     });
 
+    if (body.mh_pro_nomor) await copyPraOrderImage(body.mh_pro_nomor, result);
+
     return {
         status: 201,
         body: { success: true, data: { nomor: result } },
@@ -2086,7 +2150,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     const actor = resolveActor(user, body);
 
     const [rows] = await db.query(
-        `SELECT mh_nomor, mh_status, mh_sal_kode, user_create FROM tmintaharga WHERE mh_nomor = ? LIMIT 1`,
+        `SELECT mh_nomor, mh_status, mh_sal_kode, user_create, mh_pro_nomor FROM tmintaharga WHERE mh_nomor = ? LIMIT 1`,
         [nomor],
     );
     if (!rows?.length) {
@@ -2770,6 +2834,11 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                     `UPDATE tpraorder_hdr SET pro_mh_nomor = ?, pro_status = 'CLOSE' WHERE pro_nomor = ?`,
                     [nomor, cleanProNomor],
                 );
+                // Hanya saat baru ditautkan, supaya foto yang sengaja
+                // dihapus tidak muncul lagi pada edit berikutnya.
+                if (cleanProNomor !== String(rows[0].mh_pro_nomor || "").trim()) {
+                    await copyPraOrderImage(cleanProNomor, nomor);
+                }
             }
         } catch (proErr) {
             console.warn(
@@ -3191,9 +3260,8 @@ const uploadPermintaanHargaImage = async ({
         };
     }
 
-    if (file && file.path) {
-        await ensureImageUnder500KB(file.path);
-    }
+    const saved = await savePermintaanHargaImage(file.buffer, nomor, slot);
+    if (saved.error) return saved.error;
 
     const baseUrl = buildImageBaseUrl(reqOrigin);
     const imagePaths = buildImagePaths(nomor);
@@ -3211,74 +3279,7 @@ const uploadPermintaanHargaImage = async ({
             data: {
                 nomor,
                 slot,
-                file: file.filename,
-                url: withBase(currentPath),
-                imageUrl: withBase(currentPath),
-                legacy_url: withBase(legacyPath),
-            },
-        },
-    };
-};
-
-const uploadPermintaanHargaImageInternal = async ({
-    nomor,
-    slot,
-    file,
-    reqOrigin = "",
-}) => {
-    if (!nomor) {
-        return {
-            status: 400,
-            body: {
-                success: false,
-                message: "Nomor wajib diisi",
-            },
-        };
-    }
-
-    if (!["1", "2"].includes(slot)) {
-        return {
-            status: 400,
-            body: {
-                success: false,
-                message: "Slot gambar hanya 1 atau 2",
-            },
-        };
-    }
-
-    if (!file) {
-        return {
-            status: 400,
-            body: {
-                success: false,
-                message: "File gambar wajib diunggah",
-            },
-        };
-    }
-
-    if (file && file.path) {
-        await ensureImageUnder500KB(file.path);
-    }
-
-    const baseUrl = buildImageBaseUrl(reqOrigin);
-    const imagePaths = buildImagePaths(nomor);
-    const currentPath =
-        String(slot) === "2" ? imagePaths.delphi2 : imagePaths.delphi1;
-    const legacyPath =
-        String(slot) === "2" ? imagePaths.legacy2 : imagePaths.legacy1;
-    const withBase = (p) => (baseUrl ? `${baseUrl}${p}` : p);
-
-    return {
-        status: 200,
-        body: {
-            success: true,
-            message: "Upload internal berhasil",
-            data: {
-                nomor,
-                slot,
-                file: file.filename,
-                destination: file.destination,
-                path: file.path,
+                file: saved.fileName,
                 url: withBase(currentPath),
                 imageUrl: withBase(currentPath),
                 legacy_url: withBase(legacyPath),
@@ -3369,10 +3370,7 @@ const uploadPermintaanHargaImageBase64 = async ({
         };
     }
 
-    const mimeType = String(matched[1] || "image/jpeg").toLowerCase();
-    const ext = "jpg";
-    const b64 = String(matched[3] || "");
-    let buffer = Buffer.from(b64, "base64");
+    const buffer = Buffer.from(String(matched[3] || ""), "base64");
     if (!buffer.length) {
         return {
             status: 400,
@@ -3383,55 +3381,9 @@ const uploadPermintaanHargaImageBase64 = async ({
         };
     }
 
-    try {
-        buffer = await sharp(buffer)
-            .rotate()
-            .resize({
-                width: 1280,
-                height: 1280,
-                fit: "inside",
-                withoutEnlargement: true,
-            })
-            .jpeg({ quality: 80, force: true })
-            .toBuffer();
-    } catch (sharpErr) {
-        console.error(
-            "[PermintaanHarga][Upload][Base64][SharpError]",
-            sharpErr,
-        );
-    }
-
-    const MAX_FILE_SIZE = 1 * 1024 * 1024; // 1MB
-    if (buffer.length > MAX_FILE_SIZE) {
-        return {
-            status: 400,
-            body: {
-                success: false,
-                message: `Ukuran gambar melebihi batas maksimal 1MB (ukuran file: ${(buffer.length / (1024 * 1024)).toFixed(2)} MB)`,
-            },
-        };
-    }
-
-    try {
-        buffer = await sharp(buffer)
-            .rotate()
-            .jpeg({ quality: 90, force: true })
-            .toBuffer();
-    } catch (sharpErr) {
-        console.error(
-            "[PermintaanHarga][Upload][Base64][SharpError]",
-            sharpErr,
-        );
-    }
-    const safeNomor = String(nomor || "")
-        .trim()
-        .replace(/[^A-Z0-9.\-_]/gi, "_");
-    const suffix = slot === "2" ? "-2" : "";
-    const fileName = `${safeNomor}${suffix}.${ext}`;
-    const targetPath = path.join(UPLOAD_DIR, fileName);
-
-    await fs.promises.writeFile(targetPath, buffer);
-    await ensureImageUnder500KB(targetPath);
+    const saved = await savePermintaanHargaImage(buffer, nomor, slot);
+    if (saved.error) return saved.error;
+    const { fileName, targetPath } = saved;
 
     const baseUrl = buildImageBaseUrl(reqOrigin);
     const imagePaths = buildImagePaths(nomor);
@@ -5442,8 +5394,8 @@ module.exports = {
     deletePermintaanHarga,
     createPermintaanHargaCustomer,
     uploadPermintaanHargaImage,
-    uploadPermintaanHargaImageInternal,
     uploadPermintaanHargaImageBase64,
+    copyPraOrderImage,
     deletePermintaanHargaImage,
     getPermintaanHargaStatusCounts,
     getKalkulasiOptions,

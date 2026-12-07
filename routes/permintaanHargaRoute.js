@@ -143,11 +143,8 @@ router.post(
                 nomor: req.params?.nomor,
                 slot: req.params?.slot,
                 hasFile: Boolean(req.file),
-                filename: req.file?.filename,
                 mimetype: req.file?.mimetype,
                 size: req.file?.size,
-                destination: req.file?.destination,
-                path: req.file?.path,
             });
             return next();
         });
@@ -155,25 +152,7 @@ router.post(
     controller.uploadPermintaanHargaImage,
 );
 
-// TEMP TEST: endpoint uploader internal untuk isolasi uji upload (tanpa validasi DB/status).
-router.post(
-    "/permintaan-harga-internal/:nomor/gambar/:slot",
-    auth,
-    (req, res, next) => {
-        uploadPermintaanHarga.single("file")(req, res, (err) => {
-            if (err) {
-                return res.status(400).json({
-                    success: false,
-                    message: err.message || "Upload internal gambar gagal",
-                });
-            }
-            return next();
-        });
-    },
-    controller.uploadPermintaanHargaImageInternal,
-);
-
-// TEMP TEST: endpoint upload base64 (tanpa multipart/multer) untuk bypass masalah network multipart RN.
+// Upload base64 (tanpa multipart), dipakai aplikasi.
 router.post(
     "/permintaan-harga/:nomor/gambar-base64/:slot",
     auth,

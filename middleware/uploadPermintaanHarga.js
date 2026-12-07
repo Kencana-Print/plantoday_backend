@@ -34,33 +34,9 @@ console.log("[UploadPermintaanHarga][Init]", {
     resolvedUploadDir: UPLOAD_DIR,
 });
 
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        fs.access(UPLOAD_DIR, fs.constants.W_OK, (err) => {
-            if (err) {
-                console.error("[UploadPermintaanHarga][Destination][ERROR]", {
-                    uploadDir: UPLOAD_DIR,
-                    code: err.code,
-                    message: err.message,
-                });
-                return cb(
-                    new Error(
-                        `Folder upload tidak bisa ditulis: ${UPLOAD_DIR} (${err.code || "UNKNOWN"})`,
-                    ),
-                );
-            }
-            return cb(null, UPLOAD_DIR);
-        });
-    },
-    filename: (req, file, cb) => {
-        const nomor = String(req.params.nomor || "")
-            .trim()
-            .replace(/[^A-Z0-9.\-_]/gi, "_");
-        const slot = String(req.params.slot || "1").trim();
-        const suffix = slot === "2" ? "-2" : "";
-        cb(null, `${nomor}${suffix}.jpg`);
-    },
-});
+// Ditahan di memori: file baru ditulis service setelah hak akses dan isinya
+// lolos, supaya permintaan yang ditolak tidak menimpa foto lama.
+const storage = multer.memoryStorage();
 
 const uploadPermintaanHarga = multer({
     storage,
