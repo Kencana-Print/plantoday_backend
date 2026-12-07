@@ -15,7 +15,7 @@ describe("Fitur Edit Permintaan Harga dan Edit Penawaran", () => {
     });
 
     describe("1. Route and Controller Exports", () => {
-        it("should have PUT /penawaran/:nomor mounted in penawaranRoute", () => {
+        it("should have PUT /penawaran/*nomor mounted in penawaranRoute", () => {
             const routes = penawaranRoute.stack
                 .filter((layer) => layer.route)
                 .map((layer) => ({
@@ -24,7 +24,7 @@ describe("Fitur Edit Permintaan Harga dan Edit Penawaran", () => {
                 }));
 
             const putPenawaran = routes.find(
-                (r) => r.path === "/penawaran/:nomor" && r.methods.includes("put"),
+                (r) => r.path === "/penawaran/*nomor" && r.methods.includes("put"),
             );
             expect(putPenawaran).toBeDefined();
         });
@@ -149,7 +149,7 @@ describe("Fitur Edit Permintaan Harga dan Edit Penawaran", () => {
                             {
                                 mh_nomor: "MH.2026.0001",
                                 mh_sal_kode: "S01",
-                                mh_status: "DONE",
+                                mh_status: "BELUM",
                             },
                         ],
                     ];
@@ -197,6 +197,70 @@ describe("Fitur Edit Permintaan Harga dan Edit Penawaran", () => {
             expect(result.status).toBe(409);
             expect(result.body.success).toBe(false);
             expect(result.body.message).toContain("CANCEL tidak dapat diubah");
+        });
+
+        it.each([
+            ["manager", { jabatan: "MANAGER" }, 409],
+            ["sales pemilik", { jabatan: "SALES", sales_kode: "S01" }, 409],
+            ["sales lain", { jabatan: "SALES", sales_kode: "S02" }, 403],
+            ["user lain", { jabatan: "ADMIN" }, 403],
+        ])("status MINTA: %s", async (_label, user, expected) => {
+            // Penawaran dibuat sudah terpakai: 409 berarti lolos cek status dan hak akses.
+            vi.spyOn(dbProto, "query").mockImplementation(async function (sql) {
+                if (sql.includes("FROM tmintaharga WHERE mh_nomor")) {
+                    return [[{ mh_sal_kode: "S01", mh_status: "MINTA" }]];
+                }
+                if (sql.includes("FROM tpenawaran_dtl WHERE pend_minta")) {
+                    return [[{ pend_pen_nomor: "00005/KP/2026" }]];
+                }
+                return [[]];
+            });
+
+            const result = await permintaanHargaService.updatePermintaanHarga({
+                nomor: "MH.2026.0001",
+                user,
+                body: {},
+            });
+
+            expect(result.status).toBe(expected);
+        });
+    });
+
+    describe("4b. Permintaan Harga Edit menyimpan data", () => {
+        it.each([
+            ["BELUM menjadi DONE", "BELUM", 1000],
+            ["MINTA tetap MINTA", "MINTA", 0],
+        ])("%s", async (_label, status, expectedHargaKalkulasi) => {
+            let saved;
+            vi.spyOn(dbProto, "query").mockImplementation(async function (sql, params) {
+                if (sql.includes("FROM tmintaharga WHERE mh_nomor")) {
+                    return [
+                        [
+                            {
+                                mh_status: status,
+                                mh_jmlorder: 25,
+                                mh_ket_kalkulasi: "EXC PPN",
+                                mh_nomor_kalkulasi: "KALS-0001",
+                            },
+                        ],
+                    ];
+                }
+                if (/UPDATE tmintaharga\s+SET\s+mh_tanggal/.test(sql)) {
+                    const columns = [...sql.matchAll(/(\w+) = \?/g)].map((m) => m[1]);
+                    saved = Object.fromEntries(columns.map((c, i) => [c, params[i]]));
+                }
+                return [[]];
+            });
+
+            await permintaanHargaService.updatePermintaanHarga({
+                nomor: "MH.2026.0001",
+                user: { jabatan: "MANAGER" },
+                body: { mh_divisi: 1, mh_harga: 1000, mh_harga_kalkulasi: 900 },
+            });
+
+            expect(saved.mh_harga_kalkulasi).toBe(expectedHargaKalkulasi);
+            expect(saved.mh_jmlorder).toBe(25);
+            expect(saved.mh_ket_kalkulasi).toBe("EXC PPN");
         });
     });
 

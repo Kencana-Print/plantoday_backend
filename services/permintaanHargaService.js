@@ -2163,7 +2163,10 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     const actor = resolveActor(user, body);
 
     const [rows] = await db.query(
-        `SELECT mh_nomor, mh_status, mh_sal_kode, user_create, mh_pro_nomor FROM tmintaharga WHERE mh_nomor = ? LIMIT 1`,
+        `SELECT mh_nomor, mh_status, mh_sal_kode, user_create, mh_pro_nomor,
+            mh_divisi, mh_jmlorder, mh_harga, mh_budget,
+            mh_nomor_kalkulasi, mh_ket_kalkulasi, mh_date_kalkulasi, user_kalkulasi
+         FROM tmintaharga WHERE mh_nomor = ? LIMIT 1`,
         [nomor],
     );
     if (!rows?.length) {
@@ -2189,6 +2192,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
         "NEGO",
         "BELUM DIVERIFIKASI",
         "BELUM_DIVERIFIKASI",
+        "MINTA",
     ];
     if (!editableStatuses.includes(curStatus)) {
         return {
@@ -2196,6 +2200,21 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
             body: {
                 success: false,
                 message: `Status ${curStatus} tidak dapat diubah`,
+            },
+        };
+    }
+    // MINTA lebih ketat dari status lain: user non-sales biasa juga ditolak.
+    if (
+        curStatus === "MINTA" &&
+        !isManagerUser(user) &&
+        !isOwnedBySalesKode(user, rows[0])
+    ) {
+        return {
+            status: 403,
+            body: {
+                success: false,
+                message:
+                    "Status MINTA hanya dapat diubah oleh manager atau sales pemiliknya",
             },
         };
     }
@@ -2325,6 +2344,9 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
             }
         } catch (e) {}
     }
+    // Dipakai lagi saat menyusun UPDATE tmintaharga di bawah.
+    const updHargaPengajuan = toNumber(body.mh_harga, 0);
+    let savedStatus = curStatus;
     if (existingNomorKal) {
         try {
             await db.query(
@@ -2341,7 +2363,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
         // Sinkronisasi kal_rpsales, kal_rpsistem, kal_ppn ke tkalkulasi_hdr saat edit
         try {
             const updKetKalkulasi = String(
-                body.mh_ket_kalkulasi || rows[0].mh_ket_kalkulasi || "",
+                body.mh_ket_kalkulasi ?? rows[0].mh_ket_kalkulasi ?? "",
             ).trim();
             const updIsIncPpn =
                 /INC\s*PPN/i.test(updKetKalkulasi) ||
@@ -2357,7 +2379,6 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                       : 0;
             const updPpnMultiplier = updKalPpn > 0 ? 1 + updKalPpn / 100 : 1;
             const updHargaKalkulasi = toNumber(body.mh_harga_kalkulasi, 0);
-            const updHargaPengajuan = toNumber(body.mh_harga, 0);
 
             if (updHargaKalkulasi > 0 || updHargaPengajuan > 0) {
                 const updKalRpSistem =
@@ -2409,6 +2430,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                         `UPDATE tmintaharga SET mh_status = ? WHERE mh_nomor = ?`,
                         [updNewStatus, nomor],
                     );
+                    savedStatus = updNewStatus;
                 }
             }
         } catch (hdrSyncErr) {
@@ -2637,9 +2659,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     let updFinalMhDateKalkulasi = rows[0].mh_date_kalkulasi || null;
     let updFinalUserKalkulasi = rows[0].user_kalkulasi || "";
 
-    const activeStatusForUpd =
-        typeof updNewStatus !== "undefined" ? updNewStatus : curStatus;
-    if (activeStatusForUpd === "DONE") {
+    if (savedStatus === "DONE") {
         const hrgSalesUpd =
             updHargaPengajuan > 0 ? updHargaPengajuan : updFinalMhHarga;
         updFinalMhHarga = hrgSalesUpd;
@@ -2735,7 +2755,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 String(body.mh_cus_nama || "").trim(),
                 updateSalesKode || String(rows[0].mh_sal_kode || "").trim(),
                 String(body.mh_nama || "").trim(),
-                toNumber(body.mh_jmlorder, 0),
+                toNumber(body.mh_jmlorder || rows[0].mh_jmlorder, 0),
                 updFinalMhHarga,
                 updateBudget,
                 normalizeDate(body.mh_dateorder),
@@ -2759,7 +2779,9 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 updFinalMhNomorKalkulasi,
                 updFinalMhDateKalkulasi,
                 updFinalUserKalkulasi,
-                String(body.mh_ket_kalkulasi || "").trim(),
+                String(
+                    body.mh_ket_kalkulasi ?? rows[0].mh_ket_kalkulasi ?? "",
+                ).trim(),
                 actor,
                 nomor,
             ],
@@ -2804,7 +2826,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 String(body.mh_cus_nama || "").trim(),
                 updateSalesKode || String(rows[0].mh_sal_kode || "").trim(),
                 String(body.mh_nama || "").trim(),
-                toNumber(body.mh_jmlorder, 0),
+                toNumber(body.mh_jmlorder || rows[0].mh_jmlorder, 0),
                 updFinalMhHarga,
                 updateBudget,
                 normalizeDate(body.mh_dateorder),
@@ -2827,7 +2849,9 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 updFinalMhNomorKalkulasi,
                 updFinalMhDateKalkulasi,
                 updFinalUserKalkulasi,
-                String(body.mh_ket_kalkulasi || "").trim(),
+                String(
+                    body.mh_ket_kalkulasi ?? rows[0].mh_ket_kalkulasi ?? "",
+                ).trim(),
                 actor,
                 nomor,
             ],
