@@ -1,3 +1,4 @@
+const fs = require("fs");
 const salesOrderService = require("../services/salesOrderService");
 const {
     normalizeDate,
@@ -163,18 +164,25 @@ const getRepeatDetail = async (req, res) => {
 const uploadImage = async (req, res) => {
     try {
         if (!req.file) throw new Error("File gambar tidak ditemukan.");
-        const { spkNomor, cabang, type } = req.body;
+        const { spkNomor } = req.body;
+        const type = req.body.type || "MAIN";
         if (!spkNomor) throw new Error("Nomor SO harus disertakan.");
+
+        if (!["MAIN", "ACC"].includes(type)) {
+            throw new Error("Tipe file harus MAIN atau ACC.");
+        }
+        const cabang = await salesOrderService.getUploadCabang(spkNomor, buildUser(req));
 
         const filename = await salesOrderService.processImage(
             req.file.path,
-            cabang || req.user?.cabang || "HO-",
+            cabang,
             spkNomor,
-            type || "MAIN",
+            type,
         );
         return res.status(200).json({ success: true, message: "Gambar berhasil diupload.", filename });
     } catch (error) {
-        return res.status(400).json({ success: false, message: error.message });
+        if (req.file) fs.rmSync(req.file.path, { force: true });
+        return res.status(error.status || 400).json({ success: false, message: error.message });
     }
 };
 

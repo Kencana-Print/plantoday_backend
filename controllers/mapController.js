@@ -1,3 +1,4 @@
+const fs = require("fs");
 const mapService = require("../services/mapService");
 const {
     normalizeDate,
@@ -251,19 +252,28 @@ const getPabrik = async (req, res) => {
 const uploadImage = async (req, res) => {
     try {
         if (!req.file) throw new Error("File tidak ditemukan.");
-        const { mapNomor, cabang, type } = req.body;
+        const { mapNomor, type } = req.body;
 
         if (!mapNomor || !type) {
             throw new Error("Nomor MAP dan Tipe file (MAIN/PO/ACC) harus disertakan.");
+        }
+
+        if (!["MAIN", "PO", "ACC"].includes(type)) {
+            throw new Error("Tipe file harus MAIN, PO, atau ACC.");
         }
 
         if (type !== "PO" && req.file.mimetype === "application/pdf") {
             throw new Error("Tipe file ini hanya menerima format gambar.");
         }
 
+        const cabang = await mapService.getUploadCabang(mapNomor, {
+            ...req.user,
+            isManager: isManagerUser(req),
+        });
+
         const filename = await mapService.processImage(
             req.file.path,
-            cabang || req.user?.cabang || "HO-",
+            cabang,
             type,
             mapNomor,
             req.file.mimetype,
@@ -275,7 +285,8 @@ const uploadImage = async (req, res) => {
             filename,
         });
     } catch (error) {
-        return res.status(400).json({ success: false, message: error.message });
+        if (req.file) fs.rmSync(req.file.path, { force: true });
+        return res.status(error.status || 400).json({ success: false, message: error.message });
     }
 };
 

@@ -4,7 +4,10 @@ const sharp = require("sharp");
 const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
 const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
-const { assertDocumentEditable } = require("../utils/documentEditGuard");
+const {
+    assertDocumentEditable,
+    resolveUploadCabang,
+} = require("../utils/documentEditGuard");
 
 const safeNum = (val) => {
     const parsed = parseFloat(String(val || "").replace(/,/g, ""));
@@ -299,6 +302,15 @@ const copyLampiranFromReferensi = (cabang, nomorLama, nomorBaru) => {
 };
 
 // --- PROCESS IMAGE / PDF ATTACHMENT ---
+// Folder tujuan diambil dari dokumen di database, bukan dari kiriman klien.
+const getUploadCabang = async (nomor, user) => {
+    const [[row]] = await db.query(
+        `SELECT mspk_cab AS cabang, mspk_sal_kode AS salesKode, user_create AS userCreate FROM tmemospk WHERE mspk_nomor = ? LIMIT 1`,
+        [nomor],
+    );
+    return resolveUploadCabang("MAP", row, user);
+};
+
 const processImage = async (tempFilePath, cabang, type, mapNomor, mimetype) => {
     if (!fs.existsSync(tempFilePath)) {
         throw new Error("File sumber sementara tidak ditemukan.");
@@ -1331,6 +1343,7 @@ module.exports = {
     loadMintaHarga,
     getNoPoStatus,
     syncNoPoApproval,
+    getUploadCabang,
     processImage,
     getBrowseList,
     getById,

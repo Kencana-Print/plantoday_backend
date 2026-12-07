@@ -45,4 +45,15 @@ const assertDocumentEditable = ({
     }
 };
 
-module.exports = { assertDocumentEditable, isDocumentOwner };
+// Lampiran diunggah setelah dokumen disimpan (saat itu persetujuan PIN sudah
+// terpakai), jadi yang dicek hanya keberadaan dokumen dan kepemilikannya.
+const resolveUploadCabang = (label, row, user) => {
+    const fail = (status, message) => {
+        throw Object.assign(new Error(message), { status });
+    };
+    if (!row) fail(404, `${label} tidak ditemukan.`);
+    if (!isDocumentOwner(row, user)) fail(403, `${label} ini milik sales lain.`);
+    return String(row.cabang || "").trim() || "HO-";
+};
+
+module.exports = { assertDocumentEditable, isDocumentOwner, resolveUploadCabang };

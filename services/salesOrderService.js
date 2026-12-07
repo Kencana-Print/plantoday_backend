@@ -5,7 +5,10 @@ const db = require("../config/dbPenawaran");
 const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
 const { buildImageUrl, assertSafeSegment } = require("../utils/signedImage");
 const { checkPlafonSo, hitungNilaiOrder } = require("../utils/plafonHelper");
-const { assertDocumentEditable } = require("../utils/documentEditGuard");
+const {
+    assertDocumentEditable,
+    resolveUploadCabang,
+} = require("../utils/documentEditGuard");
 
 // --- MAPPING FIELD FRONTEND <-> BACKEND ---
 // Kontrak payload frontend menggunakan prefix spk_*, sedangkan kolom fisik tsalesorder menggunakan so_*.
@@ -2005,6 +2008,15 @@ const getRepeatDetail = async (nomor) => {
     };
 };
 
+// Folder tujuan diambil dari dokumen di database, bukan dari kiriman klien.
+const getUploadCabang = async (nomor, user) => {
+    const [[row]] = await db.query(
+        `SELECT so_cab AS cabang, so_sal_kode AS salesKode, user_create AS userCreate FROM tsalesorder WHERE so_nomor = ? LIMIT 1`,
+        [nomor],
+    );
+    return resolveUploadCabang("SO", row, user);
+};
+
 const processImage = async (tempFilePath, cabang, spkNomor, type = "MAIN") => {
     if (!fs.existsSync(tempFilePath)) {
         throw new Error("File sumber sementara tidak ditemukan.");
@@ -2094,6 +2106,7 @@ module.exports = {
     getKatalogCustomer,
     getSizes,
     getRepeatDetail,
+    getUploadCabang,
     processImage,
     getPrintData,
 };
