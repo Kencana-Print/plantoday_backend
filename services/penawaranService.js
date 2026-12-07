@@ -6,18 +6,18 @@ const DB_NAME_KALKULASI = process.env.DB_NAME_KALKULASI || "kalkulasi";
 const MH_HARGA_FALLBACK_SQL = `COALESCE(
     NULLIF(m.mh_harga_kalkulasi, 0),
     NULLIF((SELECT COALESCE(NULLIF(k2.kal_rpsesuaippn, 0), k2.kal_rpsesuai, 0) FROM ${DB_NAME_KALKULASI}.tkalkulasi2_hdr k2 WHERE k2.kal_nomor = m.mh_nomor_kalkulasi LIMIT 1), 0),
-    NULLIF((SELECT CASE WHEN COALESCE(kh.kal_ppn, 0) > 0 THEN ROUND(COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) * (1 + kh.kal_ppn / 100)) ELSE COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) END FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1), 0),
+    NULLIF((SELECT CASE WHEN COALESCE(kh.kal_ppn, 0) > 0 THEN ROUND(COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) * (1 + kh.kal_ppn / 100)) ELSE COALESCE(NULLIF(kh.kal_rpsales, 0), kh.kal_rpsistem, 0) END FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor AND kh.date_create >= m.date_create - INTERVAL 5 MINUTE ORDER BY kh.date_create DESC, kh.kal_nomor DESC LIMIT 1), 0),
     m.mh_harga,
     0
 )`;
 const MH_NOMOR_KAL_FALLBACK_SQL = `COALESCE(
     NULLIF(m.mh_nomor_kalkulasi, ''),
-    (SELECT kh.kal_nomor FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1),
+    (SELECT kh.kal_nomor FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor AND kh.date_create >= m.date_create - INTERVAL 5 MINUTE ORDER BY kh.date_create DESC, kh.kal_nomor DESC LIMIT 1),
     ''
 )`;
 const MH_KET_KAL_FALLBACK_SQL = `COALESCE(
     NULLIF(m.mh_ket_kalkulasi, ''),
-    (SELECT kh.kal_ket FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor ORDER BY kh.kal_nomor DESC LIMIT 1),
+    (SELECT kh.kal_ket FROM ${DB_NAME_KALKULASI}.tkalkulasi_hdr kh WHERE kh.kal_mh_nomor = m.mh_nomor AND kh.date_create >= m.date_create - INTERVAL 5 MINUTE ORDER BY kh.date_create DESC, kh.kal_nomor DESC LIMIT 1),
     ''
 )`;
 

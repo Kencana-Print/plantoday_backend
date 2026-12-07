@@ -282,6 +282,13 @@ const getNextCustomerKode = async (conn) => {
     }
 };
 
+// Baris kalkulasi tetap disimpan, hanya tidak lagi menempel pada nomor MH ini.
+const unlinkKalkulasi = (conn, nomor) =>
+    conn.query(
+        `UPDATE ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr SET kal_mh_nomor = '' WHERE kal_mh_nomor = ?`,
+        [nomor],
+    );
+
 const generateKalkulasiNomor = async (conn, tanggal) => {
     const d = tanggal ? new Date(tanggal) : new Date();
     const tahunStr = String(d.getFullYear()).slice(-2);
@@ -313,6 +320,7 @@ const createPermintaanHargaInTransaction = async ({
     actor,
     nomor,
 }) => {
+    await unlinkKalkulasi(conn, nomor);
     const divisiNum = toNumber(payload.mh_divisi, 0);
     const hargaKalkulasi = toNumber(payload.mh_harga_kalkulasi, 0);
     let hargaPengajuan = toNumber(payload.mh_harga, 0);
@@ -368,7 +376,7 @@ const createPermintaanHargaInTransaction = async ({
     let kalRpSistem = 0;
 
     if (hargaKalkulasi > 0 || hargaPengajuan > 0) {
-        if (!nomorKalkulasi && hargaKalkulasi > 0) {
+        if (!nomorKalkulasi) {
             nomorKalkulasi = await generateKalkulasiNomor(
                 conn,
                 payload.tanggal,
@@ -1622,7 +1630,12 @@ const getPermintaanHargaList = async ({
             COALESCE(m.user_create,'') AS user_create
         FROM tmintaharga m
         LEFT JOIN tdivisi v ON v.kode = m.mh_divisi
-        LEFT JOIN ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr k ON k.kal_mh_nomor = m.mh_nomor
+        LEFT JOIN ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr k ON k.kal_nomor = (
+            SELECT x.kal_nomor FROM ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr x
+            WHERE x.kal_mh_nomor = m.mh_nomor
+              AND x.date_create >= m.date_create - INTERVAL 5 MINUTE
+            ORDER BY x.date_create DESC, x.kal_nomor DESC LIMIT 1
+        )
         LEFT JOIN ${process.env.DB_NAME_KALKULASI}.tkalkulasi2_hdr k2 ON k2.kal_nomor = m.mh_nomor_kalkulasi
         WHERE ${where.join(" AND ")}
         ORDER BY m.mh_nomor DESC
@@ -1751,8 +1764,8 @@ const getPermintaanHargaDetail = async ({
     if (!hdr && row.mh_nomor) {
         try {
             const [hdrRows] = await db.query(
-                `SELECT * FROM ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr WHERE kal_mh_nomor = ? ORDER BY kal_nomor DESC LIMIT 1`,
-                [row.mh_nomor],
+                `SELECT * FROM ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr WHERE kal_mh_nomor = ? AND date_create >= (SELECT date_create - INTERVAL 5 MINUTE FROM tmintaharga WHERE mh_nomor = ?) ORDER BY date_create DESC, kal_nomor DESC LIMIT 1`,
+                [row.mh_nomor, row.mh_nomor],
             );
             if (hdrRows?.[0]) {
                 hdr = hdrRows[0];
@@ -2304,8 +2317,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     if (!existingNomorKal) {
         try {
             const [[kHdr]] = await db.query(
-                `SELECT kal_nomor FROM ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr WHERE kal_mh_nomor = ? LIMIT 1`,
-                [nomor],
+                `SELECT kal_nomor FROM ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr WHERE kal_mh_nomor = ? AND date_create >= (SELECT date_create - INTERVAL 5 MINUTE FROM tmintaharga WHERE mh_nomor = ?) ORDER BY date_create DESC, kal_nomor DESC LIMIT 1`,
+                [nomor, nomor],
             );
             if (kHdr?.kal_nomor) {
                 existingNomorKal = kHdr.kal_nomor;
@@ -2361,7 +2374,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 await db.query(
                     `UPDATE ${process.env.DB_NAME_KALKULASI}.tkalkulasi_hdr 
                      SET kal_rpsales = ?, kal_rpsistem = ?, kal_ppn = ?, kal_ket = ?, user_modified = ?, date_modified = NOW()
-                     WHERE kal_nomor = ? OR kal_mh_nomor = ?`,
+                     WHERE kal_nomor = ?`,
                     [
                         updKalRpSales,
                         updKalRpSistem,
@@ -2369,7 +2382,6 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                         updKetKalkulasi,
                         actor,
                         existingNomorKal,
-                        nomor,
                     ],
                 );
 
@@ -2994,6 +3006,7 @@ const deletePermintaanHarga = async ({ nomor, user }) => {
     }
 
     await db.query(`DELETE FROM tmintaharga WHERE mh_nomor = ?`, [nomor]);
+    await unlinkKalkulasi(db, nomor);
     return {
         status: 200,
         body: {
