@@ -45,6 +45,19 @@ router.post(
     controller.calculateGarmen,
 );
 
+// --- KAPASITAS TANGGAL (Divisi 4): peringatan + tanggal penuh utk date picker ---
+// Wajib sebelum route "/permintaan-harga/:nomor".
+router.get(
+    "/permintaan-harga/cek-kapasitas-tanggal",
+    auth,
+    controller.cekKapasitasTanggal,
+);
+router.get(
+    "/permintaan-harga/cek-kapasitas-rentang",
+    auth,
+    controller.cekKapasitasRentang,
+);
+
 // --- RIWAYAT HARGA SO CUSTOMER (PERSIS ENDPOINT MANKSI & ALIAS) ---
 router.get(
     "/penjualan/minta-harga-form/katalog/customer/:cusKode",

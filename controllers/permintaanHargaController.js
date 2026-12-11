@@ -1,4 +1,5 @@
 const permintaanHargaService = require("../services/permintaanHargaService");
+const kapasitasTanggalService = require("../services/kapasitasTanggalService");
 
 const getPermintaanHargaList = async (req, res) => {
     try {
@@ -498,6 +499,68 @@ const getPraOrderDetail = async (req, res) => {
     }
 };
 
+const cekKapasitasTanggal = async (req, res) => {
+    try {
+        const { divisi, tanggal, qty, joKode, proNomor, soNomor, mapNomor, cab } =
+            req.query;
+        const data = await kapasitasTanggalService.cekKapasitasTanggal({
+            divisi: divisi || "",
+            tanggal: tanggal || "",
+            qty: qty || 0,
+            joKode: joKode || "",
+            proNomor: proNomor || "",
+            soNomor: soNomor || "",
+            mapNomor: mapNomor || "",
+            cab: cab || "",
+        });
+        return res.status(200).json({ success: true, data });
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message:
+                err.sqlMessage ||
+                err.message ||
+                "Gagal mengecek kapasitas tanggal",
+        });
+    }
+};
+
+const cekKapasitasRentang = async (req, res) => {
+    try {
+        const {
+            divisi,
+            startDate,
+            endDate,
+            qty,
+            joKode,
+            proNomor,
+            soNomor,
+            mapNomor,
+            cab,
+        } = req.query;
+        const data = await kapasitasTanggalService.cekKapasitasRentang({
+            divisi: divisi || "",
+            startDate: startDate || "",
+            endDate: endDate || "",
+            qty: qty || 0,
+            joKode: joKode || "",
+            proNomor: proNomor || "",
+            soNomor: soNomor || "",
+            mapNomor: mapNomor || "",
+            cab: cab || "",
+        });
+        return res.status(200).json({ success: true, data });
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message:
+                err.sqlMessage ||
+                err.message ||
+                "Gagal mengecek kapasitas rentang tanggal",
+        });
+    }
+};
+
 module.exports = {
     getKalkulasiOptions,
     getOngkirOptions,
@@ -523,4 +586,6 @@ module.exports = {
     uploadPermintaanHargaImageBase64,
     deletePermintaanHargaImage,
     getPermintaanHargaStatusCounts,
+    cekKapasitasTanggal,
+    cekKapasitasRentang,
 };

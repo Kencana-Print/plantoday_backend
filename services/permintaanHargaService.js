@@ -41,6 +41,55 @@ const normalizeDate = (value) => {
     return s;
 };
 
+const toYmd = (value) => {
+    if (!value) return null;
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        const yyyy = value.getFullYear();
+        const mm = String(value.getMonth() + 1).padStart(2, "0");
+        const dd = String(value.getDate()).padStart(2, "0");
+        return `${yyyy}-${mm}-${dd}`;
+    }
+    return normalizeDate(value);
+};
+
+// Jenis Order + Tgl Rencana Kirim Permintaan Harga (wajib di PlanToday,
+// mengikuti field mh_jo_kode / mh_tgl_kirim Manksi):
+// - JO boleh tidak dikirim client lama saat UPDATE -> fallback nilai existing.
+// - JO terisi wajib valid di tjenisorder untuk divisi tsb (cek persis Manksi).
+const resolveJoTglKirim = async (
+    executor,
+    src,
+    divisiNum,
+    existing = null,
+    { required = true } = {},
+) => {
+    const joRaw =
+        src?.mh_jo_kode ?? src?.JoKode ?? src?.joKode ?? existing?.mh_jo_kode;
+    const joKode = String(joRaw || "").trim();
+    if (joKode) {
+        const [[ada]] = await executor.query(
+            `SELECT 1 AS ok FROM tjenisorder WHERE jo_kode = ? AND jo_divisi = ?`,
+            [joKode, divisiNum],
+        );
+        if (!ada) throw new Error("Jenis Order tidak valid untuk divisi ini.");
+    } else if (required) {
+        throw new Error("Jenis Order wajib dipilih.");
+    }
+
+    const tglRaw =
+        src?.mh_tgl_kirim ??
+        src?.TglKirim ??
+        src?.tglKirim ??
+        existing?.mh_tgl_kirim_str ??
+        existing?.mh_tgl_kirim;
+    const tglKirim = toYmd(tglRaw);
+    if (!tglKirim && required) {
+        throw new Error("Tgl Rencana Kirim wajib diisi.");
+    }
+
+    return { joKode: joKode || null, tglKirim };
+};
+
 const getCurrentMonthRange = () => {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -322,6 +371,9 @@ const createPermintaanHargaInTransaction = async ({
 }) => {
     await unlinkKalkulasi(conn, nomor);
     const divisiNum = toNumber(payload.mh_divisi, 0);
+    const joTgl = await resolveJoTglKirim(conn, payload, divisiNum, null, {
+        required: payload.__joTglRequired !== false,
+    });
     const hargaKalkulasi = toNumber(payload.mh_harga_kalkulasi, 0);
     let hargaPengajuan = toNumber(payload.mh_harga, 0);
     let initialStatus = "BELUM";
@@ -1406,8 +1458,8 @@ const createPermintaanHargaInTransaction = async ({
             mh_panjang, mh_lebar, mh_ukuran, mh_gramasi, mh_finishing, mh_sublim,
             mh_ket, mh_warna, mh_workshop, mh_status, date_create, user_create,
             mh_harga_kalkulasi, mh_ket_kalkulasi, mh_nomor_kalkulasi, mh_date_kalkulasi,
-            user_kalkulasi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?)
+            user_kalkulasi, mh_jo_kode, mh_tgl_kirim
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)
         `,
             [
                 divisiNum,
@@ -1446,6 +1498,8 @@ const createPermintaanHargaInTransaction = async ({
                 finalMhNomorKalkulasi,
                 finalMhDateKalkulasi,
                 finalUserKalkulasi,
+                joTgl.joKode,
+                joTgl.tglKirim,
             ],
         );
     } catch (e) {
@@ -1464,8 +1518,8 @@ const createPermintaanHargaInTransaction = async ({
             mh_panjang, mh_lebar, mh_ukuran, mh_gramasi, mh_finishing, mh_sublim,
             mh_ket, mh_warna, mh_status, date_create, user_create,
             mh_harga_kalkulasi, mh_ket_kalkulasi, mh_nomor_kalkulasi, mh_date_kalkulasi,
-            user_kalkulasi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?)
+            user_kalkulasi, mh_jo_kode, mh_tgl_kirim
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)
         `,
                 [
                     divisiNum,
@@ -1503,6 +1557,8 @@ const createPermintaanHargaInTransaction = async ({
                     finalMhNomorKalkulasi,
                     finalMhDateKalkulasi,
                     finalUserKalkulasi,
+                    joTgl.joKode,
+                    joTgl.tglKirim,
                 ],
             );
         } else throw e;
@@ -1689,6 +1745,9 @@ const getPermintaanHargaDetail = async ({
             COALESCE(h.mh_sublim, '') AS mh_sublim,
             COALESCE(h.mh_warna, '') AS mh_warna,
             COALESCE(h.mh_pro_nomor, '') AS mh_pro_nomor,
+            COALESCE(h.mh_jo_kode, '') AS mh_jo_kode,
+            DATE_FORMAT(h.mh_tgl_kirim, '%Y-%m-%d') AS mh_tgl_kirim_str,
+            COALESCE(j.jo_nama, '') AS JenisOrderNama,
             ${workshopSelect}
             h.mh_ket,
             h.mh_status,
@@ -1705,6 +1764,7 @@ const getPermintaanHargaDetail = async ({
         FROM tmintaharga h
         LEFT JOIN tdivisi v ON v.kode=h.mh_divisi
         LEFT JOIN tsales s ON s.sal_kode=h.mh_sal_kode
+        LEFT JOIN tjenisorder j ON j.jo_kode = h.mh_jo_kode
         WHERE h.mh_nomor = ?
           ${whereUserCreate}
         LIMIT 1
@@ -2074,6 +2134,20 @@ const createPermintaanHarga = async ({ body, user }) => {
         };
     }
 
+    let joTglCreate;
+    try {
+        joTglCreate = await resolveJoTglKirim(
+            db,
+            body,
+            toNumber(body.mh_divisi, 0),
+        );
+    } catch (e) {
+        return {
+            status: 400,
+            body: { success: false, message: e.message },
+        };
+    }
+
     const result = await withNomorLock(`create:${tahun}`, async () => {
         let conn;
         try {
@@ -2133,6 +2207,8 @@ const createPermintaanHarga = async ({ body, user }) => {
                     payload: {
                         ...body,
                         tanggal,
+                        mh_jo_kode: joTglCreate.joKode,
+                        mh_tgl_kirim: joTglCreate.tglKirim,
                         auth_sales_kode: resolvedSalesKode,
                         auth_user_nama: user?.nama,
                     },
@@ -2165,7 +2241,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     const [rows] = await db.query(
         `SELECT mh_nomor, mh_status, mh_sal_kode, user_create, mh_pro_nomor,
             mh_divisi, mh_jmlorder, mh_harga, mh_budget,
-            mh_nomor_kalkulasi, mh_ket_kalkulasi, mh_date_kalkulasi, user_kalkulasi
+            mh_nomor_kalkulasi, mh_ket_kalkulasi, mh_date_kalkulasi, user_kalkulasi,
+            mh_jo_kode, DATE_FORMAT(mh_tgl_kirim, '%Y-%m-%d') AS mh_tgl_kirim_str
          FROM tmintaharga WHERE mh_nomor = ? LIMIT 1`,
         [nomor],
     );
@@ -2235,6 +2312,7 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
     }
 
     const updateDivisiNum = toNumber(body.mh_divisi, 0);
+    const updJoTgl = await resolveJoTglKirim(db, body, updateDivisiNum, rows[0]);
     const updateRawLebar = toDecimalNumber(body.mh_lebar, 0);
     let updateFinalLebar = updateRawLebar;
     if (updateDivisiNum === 1 && updateRawLebar >= 10) {
@@ -2744,6 +2822,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
             mh_date_kalkulasi = ?,
             user_kalkulasi = ?,
             mh_ket_kalkulasi = ?,
+            mh_jo_kode = ?,
+            mh_tgl_kirim = ?,
             user_modified = ?,
             date_modified = NOW()
         WHERE mh_nomor = ?
@@ -2782,6 +2862,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 String(
                     body.mh_ket_kalkulasi ?? rows[0].mh_ket_kalkulasi ?? "",
                 ).trim(),
+                updJoTgl.joKode,
+                updJoTgl.tglKirim,
                 actor,
                 nomor,
             ],
@@ -2815,6 +2897,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
             mh_date_kalkulasi = ?,
             user_kalkulasi = ?,
             mh_ket_kalkulasi = ?,
+            mh_jo_kode = ?,
+            mh_tgl_kirim = ?,
             user_modified = ?,
             date_modified = NOW()
         WHERE mh_nomor = ?
@@ -2852,6 +2936,8 @@ const updatePermintaanHarga = async ({ nomor, body, user }) => {
                 String(
                     body.mh_ket_kalkulasi ?? rows[0].mh_ket_kalkulasi ?? "",
                 ).trim(),
+                updJoTgl.joKode,
+                updJoTgl.tglKirim,
                 actor,
                 nomor,
             ],
@@ -2957,6 +3043,7 @@ const copyPermintaanHarga = async ({ nomor, user, body }) => {
                     payload: {
                         ...source,
                         tanggal: tanggalBaru,
+                        __joTglRequired: false,
                     },
                     actor,
                     nomor: candidate,
@@ -5345,10 +5432,13 @@ const getPraOrderDetail = async (nomor) => {
     if (!cleanNomor) throw new Error("Nomor Pra Order tidak valid.");
 
     const [[hdr]] = await db.query(
-        `SELECT h.*, s.sal_nama AS salesNama, v.divisi AS divisiNama
+        `SELECT h.*, s.sal_nama AS salesNama, v.divisi AS divisiNama,
+                DATE_FORMAT(h.pro_tgl_kirim, '%Y-%m-%d') AS pro_tgl_kirim_str,
+                COALESCE(j.jo_nama, '') AS pro_jo_nama
          FROM tpraorder_hdr h
          LEFT JOIN tsales s ON s.sal_kode = h.pro_sal_kode
          LEFT JOIN tdivisi v ON v.kode = h.pro_divisi
+         LEFT JOIN tjenisorder j ON j.jo_kode = h.pro_jo_kode
          WHERE h.pro_nomor = ?`,
         [cleanNomor],
     );
@@ -5407,6 +5497,9 @@ const getPraOrderDetail = async (nomor) => {
         spesifikasi: hdr.pro_spesifikasi || "",
         sampel: hdr.pro_sampel || "N",
         rencanaOrder: Number(hdr.pro_qty_rencana) || 0,
+        joKode: hdr.pro_jo_kode || "",
+        joNama: hdr.pro_jo_nama || "",
+        tglKirim: hdr.pro_tgl_kirim_str || "",
         kain: kainStr,
         ukuran: ukuranStr,
         keterangan: hdr.pro_keterangan || "",
