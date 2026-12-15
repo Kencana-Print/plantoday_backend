@@ -107,6 +107,11 @@ app.use("/lookups", require("./routes/lookupRoute"));
 app.use("/lookups", require("./routes/permintaanHargaRoute"));
 
 const HOST = process.env.HOST || "0.0.0.0";
-app.listen(process.env.PORT, HOST, () => {
+// Express 5 memanggil callback dengan error jika bind gagal (mis. EADDRINUSE)
+app.listen(process.env.PORT, HOST, (err) => {
+    if (err) {
+        console.error(`Gagal listen di ${HOST}:${process.env.PORT}:`, err);
+        process.exit(1);
+    }
     console.log(`Server PlanToday running in: ${HOST}:${process.env.PORT}`);
 });
