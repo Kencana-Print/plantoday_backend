@@ -193,22 +193,6 @@ const normalizePublicOrigin = (origin) => {
     return normalized.replace(/\/+$/, "");
 };
 
-const resolveImagePublicOrigin = (fallbackOrigin = "") => {
-    const envOrigin = String(
-        process.env.PUBLIC_IMAGE_READ_ORIGIN ||
-            process.env.PUBLIC_IMAGE_ORIGIN ||
-            process.env.IMAGE_PUBLIC_ORIGIN ||
-            "",
-    ).trim();
-    return (
-        normalizePublicOrigin(envOrigin) ||
-        normalizePublicOrigin(fallbackOrigin)
-    );
-};
-
-const buildImageBaseUrl = (fallbackOrigin = "") =>
-    resolveImagePublicOrigin(fallbackOrigin);
-
 const buildImagePaths = (nomor) => {
     const safeNomor = String(nomor || "")
         .trim()
@@ -2122,15 +2106,13 @@ const getPermintaanHargaDetail = async ({
                 : null,
         };
     }
-    const baseUrl = buildImageBaseUrl(reqOrigin);
     const imagePaths = buildImagePaths(row.mh_nomor);
-    const withBase = (p) => (baseUrl ? `${baseUrl}${p}` : p);
 
     const existing1 = getExistingImageMeta(row.mh_nomor, 1);
     const existing2 = getExistingImageMeta(row.mh_nomor, 2);
 
-    row.gambar_1_url = existing1 ? withBase(imagePaths.delphi1) : "";
-    row.gambar_2_url = existing2 ? withBase(imagePaths.delphi2) : "";
+    row.gambar_1_url = existing1 ? imagePaths.delphi1 : "";
+    row.gambar_2_url = existing2 ? imagePaths.delphi2 : "";
     row.gambar_1_path = existing1 ? imagePaths.delphi1 : "";
     row.gambar_2_path = existing2 ? imagePaths.delphi2 : "";
     row.gambar_1_file = existing1 ? existing1.fileName : "";
@@ -3410,13 +3392,11 @@ const uploadPermintaanHargaImage = async ({
     const saved = await savePermintaanHargaImage(file.buffer, nomor, slot);
     if (saved.error) return saved.error;
 
-    const baseUrl = buildImageBaseUrl(reqOrigin);
     const imagePaths = buildImagePaths(nomor);
     const currentPath =
         String(slot) === "2" ? imagePaths.delphi2 : imagePaths.delphi1;
     const legacyPath =
         String(slot) === "2" ? imagePaths.legacy2 : imagePaths.legacy1;
-    const withBase = (p) => (baseUrl ? `${baseUrl}${p}` : p);
 
     return {
         status: 200,
@@ -3427,9 +3407,9 @@ const uploadPermintaanHargaImage = async ({
                 nomor,
                 slot,
                 file: saved.fileName,
-                url: withBase(currentPath),
-                imageUrl: withBase(currentPath),
-                legacy_url: withBase(legacyPath),
+                url: currentPath,
+                imageUrl: currentPath,
+                legacy_url: legacyPath,
             },
         },
     };
@@ -3532,13 +3512,11 @@ const uploadPermintaanHargaImageBase64 = async ({
     if (saved.error) return saved.error;
     const { fileName, targetPath } = saved;
 
-    const baseUrl = buildImageBaseUrl(reqOrigin);
     const imagePaths = buildImagePaths(nomor);
     const currentPath =
         String(slot) === "2" ? imagePaths.delphi2 : imagePaths.delphi1;
     const legacyPath =
         String(slot) === "2" ? imagePaths.legacy2 : imagePaths.legacy1;
-    const withBase = (p) => (baseUrl ? `${baseUrl}${p}` : p);
 
     return {
         status: 200,
@@ -3550,9 +3528,9 @@ const uploadPermintaanHargaImageBase64 = async ({
                 slot,
                 file: fileName,
                 path: targetPath,
-                url: withBase(currentPath),
-                imageUrl: withBase(currentPath),
-                legacy_url: withBase(legacyPath),
+                url: currentPath,
+                imageUrl: currentPath,
+                legacy_url: legacyPath,
             },
         },
     };
