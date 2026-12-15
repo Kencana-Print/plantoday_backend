@@ -199,18 +199,16 @@ const buildImagePaths = (nomor) => {
         .replace(/[^A-Z0-9.\-_]/gi, "_");
     return {
         delphi1: `/file-gambar/mintaharga/${safeNomor}.jpg`,
-        delphi2: `/file-gambar/mintaharga/${safeNomor}-2.jpg`,
         legacy1: `/images/mintaharga/${safeNomor}.jpg`,
-        legacy2: `/images/mintaharga/${safeNomor}-2.jpg`,
     };
 };
 
-const getExistingImageMeta = (nomor, slot) => {
+const getExistingImageMeta = (nomor) => {
     const safeNomor = String(nomor || "")
         .trim()
         .replace(/[^A-Z0-9.\-_]/gi, "_");
     if (!safeNomor) return null;
-    const fileName = slot === 2 ? `${safeNomor}-2.jpg` : `${safeNomor}.jpg`;
+    const fileName = `${safeNomor}.jpg`;
     const absolutePath = path.join(UPLOAD_DIR, fileName);
     if (!fs.existsSync(absolutePath)) return null;
     return { fileName, absolutePath };
@@ -235,7 +233,7 @@ const findBranchImage = (nomor) => {
 const MAX_UPLOAD_BYTES = 1024 * 1024; // 1MB
 
 /** Mengolah lalu menyimpan foto; file lama tidak disentuh bila ditolak. */
-const savePermintaanHargaImage = async (input, nomor, slot) => {
+const savePermintaanHargaImage = async (input, nomor) => {
     const reject = (message) => ({ error: { status: 400, body: { success: false, message } } });
     let output;
     try {
@@ -259,7 +257,7 @@ const savePermintaanHargaImage = async (input, nomor, slot) => {
     const safeNomor = String(nomor || "")
         .trim()
         .replace(/[^A-Z0-9.\-_]/gi, "_");
-    const fileName = `${safeNomor}${String(slot) === "2" ? "-2" : ""}.jpg`;
+    const fileName = `${safeNomor}.jpg`;
     const targetPath = path.join(UPLOAD_DIR, fileName);
     await fs.promises.writeFile(targetPath, output);
     await ensureImageUnder500KB(targetPath);
@@ -1585,15 +1583,15 @@ const createPermintaanHargaInTransaction = async ({
     }
 };
 
-const cloneImageFile = async (fromNomor, toNomor, suffix = "") => {
+const cloneImageFile = async (fromNomor, toNomor) => {
     const safeFrom = String(fromNomor || "")
         .trim()
         .replace(/[^A-Z0-9.\-_]/gi, "_");
     const safeTo = String(toNomor || "")
         .trim()
         .replace(/[^A-Z0-9.\-_]/gi, "_");
-    const src = path.join(UPLOAD_DIR, `${safeFrom}${suffix}.jpg`);
-    const dst = path.join(UPLOAD_DIR, `${safeTo}${suffix}.jpg`);
+    const src = path.join(UPLOAD_DIR, `${safeFrom}.jpg`);
+    const dst = path.join(UPLOAD_DIR, `${safeTo}.jpg`);
     try {
         await fs.promises.access(src, fs.constants.F_OK);
         await fs.promises.copyFile(src, dst);
@@ -2108,15 +2106,11 @@ const getPermintaanHargaDetail = async ({
     }
     const imagePaths = buildImagePaths(row.mh_nomor);
 
-    const existing1 = getExistingImageMeta(row.mh_nomor, 1);
-    const existing2 = getExistingImageMeta(row.mh_nomor, 2);
+    const existing1 = getExistingImageMeta(row.mh_nomor);
 
     row.gambar_1_url = existing1 ? imagePaths.delphi1 : "";
-    row.gambar_2_url = existing2 ? imagePaths.delphi2 : "";
     row.gambar_1_path = existing1 ? imagePaths.delphi1 : "";
-    row.gambar_2_path = existing2 ? imagePaths.delphi2 : "";
     row.gambar_1_file = existing1 ? existing1.fileName : "";
-    row.gambar_2_file = existing2 ? existing2.fileName : "";
     const branchImage = existing1 ? null : findBranchImage(row.mh_nomor);
     if (branchImage) {
         // Origin API sendiri, bukan PUBLIC_IMAGE_ORIGIN: /api/gambar hanya ada di sini.
@@ -3065,14 +3059,12 @@ const copyPermintaanHarga = async ({ nomor, user, body }) => {
         }
     });
 
-    const copied1 = await cloneImageFile(nomor, nomorBaru, "");
-    const copied2 = await cloneImageFile(nomor, nomorBaru, "-2");
-    if (!copied1 || !copied2) {
+    const copied1 = await cloneImageFile(nomor, nomorBaru);
+    if (!copied1) {
         console.warn("[PermintaanHarga][CopyImage][Partial]", {
             nomor_sumber: nomor,
             nomor_baru: nomorBaru,
             gambar_1_copied: copied1,
-            gambar_2_copied: copied2,
         });
     }
 
@@ -3085,7 +3077,6 @@ const copyPermintaanHarga = async ({ nomor, user, body }) => {
                 nomor_sumber: nomor,
                 nomor_baru: nomorBaru,
                 gambar_1_copied: copied1,
-                gambar_2_copied: copied2,
             },
         },
     };
@@ -3328,12 +3319,12 @@ const uploadPermintaanHargaImage = async ({
     user,
     reqOrigin = "",
 }) => {
-    if (!["1", "2"].includes(slot)) {
+    if (slot !== "1") {
         return {
             status: 400,
             body: {
                 success: false,
-                message: "Slot gambar hanya 1 atau 2",
+                message: "Slot gambar hanya 1",
             },
         };
     }
@@ -3389,14 +3380,12 @@ const uploadPermintaanHargaImage = async ({
         };
     }
 
-    const saved = await savePermintaanHargaImage(file.buffer, nomor, slot);
+    const saved = await savePermintaanHargaImage(file.buffer, nomor);
     if (saved.error) return saved.error;
 
     const imagePaths = buildImagePaths(nomor);
-    const currentPath =
-        String(slot) === "2" ? imagePaths.delphi2 : imagePaths.delphi1;
-    const legacyPath =
-        String(slot) === "2" ? imagePaths.legacy2 : imagePaths.legacy1;
+    const currentPath = imagePaths.delphi1;
+    const legacyPath = imagePaths.legacy1;
 
     return {
         status: 200,
@@ -3422,12 +3411,12 @@ const uploadPermintaanHargaImageBase64 = async ({
     user,
     reqOrigin = "",
 }) => {
-    if (!["1", "2"].includes(slot)) {
+    if (slot !== "1") {
         return {
             status: 400,
             body: {
                 success: false,
-                message: "Slot gambar hanya 1 atau 2",
+                message: "Slot gambar hanya 1",
             },
         };
     }
@@ -3508,15 +3497,13 @@ const uploadPermintaanHargaImageBase64 = async ({
         };
     }
 
-    const saved = await savePermintaanHargaImage(buffer, nomor, slot);
+    const saved = await savePermintaanHargaImage(buffer, nomor);
     if (saved.error) return saved.error;
     const { fileName, targetPath } = saved;
 
     const imagePaths = buildImagePaths(nomor);
-    const currentPath =
-        String(slot) === "2" ? imagePaths.delphi2 : imagePaths.delphi1;
-    const legacyPath =
-        String(slot) === "2" ? imagePaths.legacy2 : imagePaths.legacy1;
+    const currentPath = imagePaths.delphi1;
+    const legacyPath = imagePaths.legacy1;
 
     return {
         status: 200,
@@ -3537,12 +3524,12 @@ const uploadPermintaanHargaImageBase64 = async ({
 };
 
 const deletePermintaanHargaImage = async ({ nomor, slot, user }) => {
-    if (!["1", "2"].includes(slot)) {
+    if (slot !== "1") {
         return {
             status: 400,
             body: {
                 success: false,
-                message: "Slot gambar hanya 1 atau 2",
+                message: "Slot gambar hanya 1",
             },
         };
     }
@@ -3591,7 +3578,7 @@ const deletePermintaanHargaImage = async ({ nomor, slot, user }) => {
     const safeNomor = String(nomor || "")
         .trim()
         .replace(/[^A-Z0-9.\-_]/gi, "_");
-    const fileName = slot === "2" ? `${safeNomor}-2.jpg` : `${safeNomor}.jpg`;
+    const fileName = `${safeNomor}.jpg`;
     const targetPath = path.join(UPLOAD_DIR, fileName);
 
     if (fs.existsSync(targetPath)) {
