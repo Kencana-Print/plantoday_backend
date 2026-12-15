@@ -10,6 +10,8 @@ const {
 } = require("../utils/salesIdentityResolver");
 const { kalkulasiGarmenEngine } = require("../utils/kalkulasiGarmenHelper");
 const { findSimilarCustomers } = require("../utils/customerNameHelper");
+const { getPublicImageDir } = require("../middleware/smartImageMiddleware");
+const { buildImageUrl } = require("../utils/signedImage");
 
 const nomorLocks = new Map();
 
@@ -228,6 +230,22 @@ const getExistingImageMeta = (nomor, slot) => {
     const absolutePath = path.join(UPLOAD_DIR, fileName);
     if (!fs.existsSync(absolutePath)) return null;
     return { fileName, absolutePath };
+};
+
+/** Foto lama Manksi: public/images/<cabang>/mintaharga/<nomor>.jpg */
+const findBranchImage = (nomor) => {
+    const safeNomor = String(nomor || "")
+        .trim()
+        .replace(/[^A-Z0-9.\-_]/gi, "_");
+    const root = getPublicImageDir();
+    if (!safeNomor || !fs.existsSync(root)) return null;
+    // Semua folder dipindai: nomor unik, jadi urutan cabang tidak berpengaruh.
+    const branch = fs
+        .readdirSync(root)
+        .find((cab) =>
+            fs.existsSync(path.join(root, cab, "mintaharga", `${safeNomor}.jpg`)),
+        );
+    return branch ? `${branch}/mintaharga/${safeNomor}.jpg` : null;
 };
 
 const MAX_UPLOAD_BYTES = 1024 * 1024; // 1MB
@@ -2117,6 +2135,11 @@ const getPermintaanHargaDetail = async ({
     row.gambar_2_path = existing2 ? imagePaths.delphi2 : "";
     row.gambar_1_file = existing1 ? existing1.fileName : "";
     row.gambar_2_file = existing2 ? existing2.fileName : "";
+    const branchImage = existing1 ? null : findBranchImage(row.mh_nomor);
+    if (branchImage) {
+        // Origin API sendiri, bukan PUBLIC_IMAGE_ORIGIN: /api/gambar hanya ada di sini.
+        row.gambar_1_url = `${normalizePublicOrigin(reqOrigin)}${buildImageUrl([branchImage])}`;
+    }
     row.imageUrl = row.gambar_1_url || "";
 
     return row;
