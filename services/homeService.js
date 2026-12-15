@@ -843,6 +843,7 @@ const uploadVisitPhoto = async ({ id, file }) => {
             },
         };
 
+    let keepLocalFile = false;
     try {
         // Pastikan ukuran foto maksimal 500 KB sebelum diunggah
         if (file.path) {
@@ -860,6 +861,32 @@ const uploadVisitPhoto = async ({ id, file }) => {
         }
 
         const filename = file.filename || `${id}-${Date.now()}.jpg`;
+
+        // Sementara S3 mati: VISIT_PHOTO_STORAGE=local menyimpan foto di uploads/visits.
+        // Nanti dipindah ke S3 dengan scripts/syncVisitsToS3.js.
+        if (process.env.VISIT_PHOTO_STORAGE === "local" && file.path) {
+            keepLocalFile = true;
+            const fotoPath = `/uploads/visits/${filename}`;
+            await db.query(`UPDATE tkunjungan SET foto = ? WHERE id = ?`, [
+                fotoPath,
+                id,
+            ]);
+            const base = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+            return {
+                status: 200,
+                body: {
+                    success: true,
+                    message: "Foto berhasil disimpan ke server dan database",
+                    data: {
+                        id: Number(id),
+                        filename,
+                        foto: fotoPath,
+                        foto_url: `${base}${fotoPath}`,
+                    },
+                },
+            };
+        }
+
         const s3Key = `images/visits/${filename}`;
 
         const { url: fotoUrl } = await uploadToS3({
@@ -887,7 +914,7 @@ const uploadVisitPhoto = async ({ id, file }) => {
             },
         };
     } finally {
-        if (file.path) {
+        if (file.path && !keepLocalFile) {
             await fs.promises.unlink(file.path).catch(() => {});
         }
     }
